@@ -1160,17 +1160,6 @@ class DetecteurTasks:
 def creer_detecteur():
     global erreur_mediapipe
     essais = []
-    try:
-        from detection_mains import DetecteurMains
-
-        det = DetecteurMains()
-        if det.ok:
-            log("MediaPipe : DetecteurMains")
-            return "cours", det
-        essais.append(getattr(det, "erreur", "solutions absentes"))
-    except Exception as exc:
-        essais.append(str(exc))
-
     det = DetecteurInline()
     if det.ok:
         log("MediaPipe : solutions")
@@ -1265,7 +1254,7 @@ def envoyer_plusieurs(commandes: list[str]) -> None:
 
 
 def arreter_climat() -> None:
-    envoyer_plusieurs(["CMD;MODE=MANUAL", "CMD;PELTIER=OFF", "CMD;FAN=0"])
+    envoyer_ou_simuler("CMD;MODE=MANUAL;PELTIER=OFF;FAN=0")
 
 
 def commander_geste(geste: str) -> None:

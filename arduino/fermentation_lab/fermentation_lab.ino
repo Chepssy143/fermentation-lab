@@ -649,6 +649,8 @@ void traiterCommande(String ligne) {
     pompeManuel = false;
     ventiloManuel = false;
     appliquerPeltier(PELT_OFF);
+    ventiloOn = false;
+    ecrireRelais(PIN_VENTILO, false);
   }
 
   if (ligne.indexOf("PUMP=") >= 0) {

@@ -1,3 +1,4 @@
+# Non utilise par app.py (gestes = DetecteurInline / Tasks dans app.py).
 from __future__ import annotations
 
 import cv2
