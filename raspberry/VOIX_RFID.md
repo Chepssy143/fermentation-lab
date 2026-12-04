@@ -55,3 +55,5 @@ Ou : `FERMIA_CODE=1234`
 Micro pas le ReSpeaker : `RECO_DEVICE=1 python app.py`
 
 Sans micro / sans RFID, Python continue (gestes, ALIVEcode, terminal).
+
+ALIVEcode : `/doc/acces`, `/doc/ouvert`. Boutons custom **Ouvrir** / **Fermer** (actions `ouvrir` / `fermer`).

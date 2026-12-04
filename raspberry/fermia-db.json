@@ -19,7 +19,12 @@
     { "name": "buzzer", "doc": "/doc/buzzer", "type": "integer" },
     { "name": "lcd_message", "doc": "/doc/lcd_message", "type": "string" },
     { "name": "geste", "doc": "/doc/geste", "type": "string" },
-    { "name": "acces", "doc": "/doc/acces", "type": "string" }
+    { "name": "acces", "doc": "/doc/acces", "type": "string" },
+    { "name": "ia_etat", "doc": "/doc/ia_etat", "type": "string" },
+    { "name": "ia_pente", "doc": "/doc/ia_pente", "type": "number" },
+    { "name": "ia_pred_10m", "doc": "/doc/ia_pred_10m", "type": "number" },
+    { "name": "ia_reco", "doc": "/doc/ia_reco", "type": "string" },
+    { "name": "ia_compte_rendu", "doc": "/doc/ia_compte_rendu", "type": "string" }
   ],
   "data": [
     {
@@ -41,7 +46,12 @@
       "buzzer": 0,
       "lcd_message": "T:16.1C YAOURT | ROUGE: EAU BASSE",
       "geste": "AUCUN",
-      "acces": "RFID"
+      "acces": "RFID",
+      "ia_etat": "NORMAL",
+      "ia_pente": 0.0,
+      "ia_pred_10m": 42.0,
+      "ia_reco": "Atmosphere YAOURT stable autour de 42.0C.",
+      "ia_compte_rendu": "Aucune analyse IA pour le moment."
     }
   ]
 }

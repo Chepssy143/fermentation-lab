@@ -7,8 +7,25 @@ L’IA (prédiction d’avancement et anomalies) est **prévue plus tard**, pas 
 
 ## 1. C’est quoi Fermia
 
-**Présentation (jury / oral) :**  
-Fermia est un laboratoire de fermentation intelligente. Un Arduino régule la température du bain-marie (yaourt, bière, pâte, terre) avec une pastille Peltier, des ventilos, une pompe et des capteurs de chaleur, d’air et d’eau, pendant qu’un Raspberry Pi gère la caméra, un tableau de bord tactile, les gestes, le badge RFID et la voix. Le labo s’ouvre seulement avec un badge autorisé ou la phrase « Fermia, ouvre le labo » suivie d’un code ; on le commande aussi depuis ALIVEcode. L’Arduino assure la sécurité en temps réel, le Pi l’intelligence d’accès et de contrôle : ensemble, ils transforment une fermentation artisanale en un système connecté, sûr et démontrable.
+**Présentation (jury / oral — à quoi sert Fermia pour la fermentation) :**  
+Fermenter, c’est laisser des microbes travailler : des bactéries dans le lait, de la levure dans la bière ou la pâte, des organismes dans la terre. Ils ont chacun une température « confort ». Trop froid, ils dorment et ça traîne. Trop chaud, ils meurent et le lot est raté. À la maison, la pièce bouge (fenêtre, nuit, four), donc c’est lent ou ça rate. Fermia **garde pile la bonne chaleur** : 42 °C pour le yaourt, 19 °C pour la bière, 27 °C pour la pâte, 25 °C pour la terre. Les microbes restent au top, donc ça fermente **plus vite qu’à température ambiante** et **plus sûr** : moins de lots gâchés, un résultat plus régulier. Le labo chauffe ou refroidit tout seul, circule l’eau du bain-marie, et s’arrête s’il n’y a plus d’eau. En une phrase : Fermia ne « magic » pas la recette, il met les microbes dans les meilleures conditions pour qu’ils aillent plus vite et sans accident.
+
+**Est-ce que ça accélère vraiment, et le résultat est-il sûr ?**  
+Oui, avec une nuance. Fermia n’invente pas une recette miracle. Il **fixe** la température que les microbes aiment. Résultat : ils travaillent à **plein régime** au lieu de ralenti, et tu évites les lots ratés (trop froid / trop chaud / oubli). Ce n’est pas « 100 % garanti » (lait périmé, levure morte = ça rate quand même), mais c’est **beaucoup plus régulier** qu’une cuisine.
+
+| | Dans la **cuisine / chambre** | Dans **Fermia** |
+|---|---|---|
+| **Yaourt** | Pièce ~20 °C : les bactéries du yaourt aiment **42 °C**. À 20 °C elles bossent trop lentement : 12–24 h, lait encore liquide, ou ça ne prend jamais. Près d’un radiateur / four : trop chaud, goût aigre ou caillé grainy. | Bain-marie **42 °C** stable. Prise en **6–8 h**, texture plus prévisible. |
+| **Pâte à pain** | Cuisine froide (18 °C) : pousse **molle**, 3–5 h ou davantage, pain dense. Cuisine chaude l’été (28–30 °C) : pousse trop vite, goût alcool, pâte qui retombe. | Chambre à **27 °C**. 1ʳᵉ pousse souvent **45–90 min**, volume ~×2, plus reproductible. |
+| **Bière** | Placard à 24–28 °C : la levure **accélère**, mais elle fabrique des goûts de banane / solvant, parfois infection. Cave trop froide : ça **s’arrête**. | **19 °C** tenus. Pas forcément plus *court* (7–14 jours), mais une fermentation **propre** : moins de mauvais arômes, moins d’arrêt en cours de route. |
+| **Terre / compost doux** | Pot sur le rebord : jour chaud, nuit froide → les microbes du sol **stoppent** la nuit. Sec = mort. | **25 °C** + humidité plus stable. La vie du sol continue **sans pause** : plus fiable sur des jours, pas un « turbo » en 2 h. |
+
+**À dire au jury :** Fermia accélère surtout le yaourt et la pâte (on sort du « trop froid de la pièce »). Pour la bière et la terre, le gain c’est la **qualité et la stabilité**, pas un chronomètre magique. Le vrai plus, dans tous les cas : **même recette, même climat, même résultat**, sans rester collé au thermomètre.
+
+**IA (sklearn, dans `app.py`)** : régression linéaire (T° dans 10 min) + Isolation Forest (comportement atypique). Données = capteurs Arduino. Effet visible = LCD `IA:…`, LED rouge si `ANOMALIE`/`ALERTE_DERIVE`, ALIVEcode (`ia_etat`, `ia_pred_10m`, `ia_reco`), commande `rapport`. L’Arduino **régule** toujours ; l’IA **surveille**. RFID = `acces.py` sur le Pi, pas l’Uno.
+
+**Version un peu plus technique (si on te demande comment ça marche) :**  
+Un Arduino régule la température (pastille Peltier, ventilos, pompe, capteurs). Un Raspberry Pi gère la caméra, l’écran, les gestes, le badge et la voix, et envoie les ordres à l’Arduino par USB. L’accès se commande aussi depuis ALIVEcode. L’IA (prédiction / anomalies) vient plus tard.
 
 Fermia tient une **consigne de température** (yaourt, bière, pâte, terre, démo), **sécurise** (eau, T°, ventilo avec le Peltier), s’**ouvre et se ferme** (badge, voix + code, terminal), et se commande à distance (ALIVEcode, gestes, ReSpeaker).
 

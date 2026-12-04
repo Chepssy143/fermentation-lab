@@ -1,6 +1,6 @@
 # Fermia — fermentation intelligente
 
-Fermia est un laboratoire de fermentation intelligente. Un Arduino régule la température du bain-marie (yaourt, bière, pâte, terre) avec une pastille Peltier, des ventilos, une pompe et des capteurs, pendant qu’un Raspberry Pi gère la caméra, le tableau de bord, les gestes, le badge RFID et la voix. Le labo s’ouvre avec un badge ou « Fermia, ouvre le labo » + code ; on le commande aussi depuis ALIVEcode.
+Fermia, c’est un petit labo qui fermente tout seul (yaourt, bière, pâte, terre) : il tient la température, surveille l’eau et l’air, et ne s’ouvre qu’avec un badge ou la voix. On peut aussi le commander depuis un site, comme une maison connectée. L’Arduino s’occupe des capteurs et du chaud/froid ; le Raspberry Pi, de l’écran, de la caméra, du badge et de la voix.
 
 L’IA (prédiction de fin + anomalies) vient **plus tard**.
 

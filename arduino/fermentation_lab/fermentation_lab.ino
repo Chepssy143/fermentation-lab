@@ -44,6 +44,7 @@ enum RaisonLed {
   LED_SONDE,
   LED_EAU,
   LED_AIR,
+  LED_IA,
   LED_CLIM,
   LED_PELT_OFF
 };
@@ -69,6 +70,8 @@ bool bipFait = false;
 int airBrut = 0;
 int eauBrut = 0;
 int phaseBip = 0;
+String etatIA = "NORMAL";
+bool iaAlerteActive = false;
 float tempReelle = 20.0;
 float tempSimu = 20.0;
 float consigne = 42.0;
@@ -213,6 +216,8 @@ void resetCycle() {
   airAEteActif = false;
   bipFait = false;
   phaseBip = 0;
+  etatIA = "NORMAL";
+  iaAlerteActive = false;
   tDebutProfil = millis();
   tAirCalme = 0;
   digitalWrite(PIN_BUZZER, LOW);
@@ -301,6 +306,7 @@ RaisonLed raisonLed() {
   if (!sondeOk && profil != PROF_DEMO) return LED_SONDE;
   if (profilBainMarie() && !eauOk()) return LED_EAU;
   if (airBrut >= SEUIL_AIR_MAUV) return LED_AIR;
+  if (iaAlerteActive) return LED_IA;
   if (peltier == PELT_HEAT || peltier == PELT_COOL) return LED_CLIM;
   return LED_PELT_OFF;
 }
@@ -321,6 +327,7 @@ void gererLed() {
     case LED_SONDE:
     case LED_EAU:
     case LED_AIR:
+    case LED_IA:
     case LED_PELT_OFF:
       rgb(true, false, false);
       break;
@@ -455,6 +462,9 @@ void texteLcd(String& l1, String& l2) {
     case LED_AIR:
       l2 = padLcd("ROUGE: AIR MAUV");
       return;
+    case LED_IA:
+      l2 = padLcd(String("IA:") + etatIA);
+      return;
     case LED_PELT_OFF:
       l2 = padLcd("ROUGE: PELT OFF");
       return;
@@ -470,12 +480,17 @@ void texteLcd(String& l1, String& l2) {
     default:
       break;
   }
-  if ((millis() / 2000) % 2 == 1) {
+  unsigned long cycleAffichage = (millis() / 2000) % 3;
+  if (cycleAffichage == 1) {
     String bas = "AIR ";
     bas += etiquetteAir();
     bas += " ";
     bas += String(airBrut);
     l2 = padLcd(bas);
+    return;
+  }
+  if (cycleAffichage == 2) {
+    l2 = padLcd(String("IA:") + etatIA);
     return;
   }
   String bas = modeAuto ? "AUTO " : "MAN  ";
@@ -523,6 +538,8 @@ void envoyerData() {
   Serial.print(labOuvert ? 0 : 1);
   Serial.print(";done=");
   Serial.print(fermentationFinie ? 1 : 0);
+  Serial.print(";ai=");
+  Serial.print(etatIA);
   Serial.print(";buzz=");
   Serial.print(buzzerOnFlag ? 1 : 0);
   String l1, l2;
@@ -543,9 +560,32 @@ Profile profilDepuisNom(const String& n) {
   return PROF_YAOURT;
 }
 
+String extraireChamp(const String& ligne, const String& cle) {
+  int pos = ligne.indexOf(cle);
+  if (pos < 0) return "";
+  String val = ligne.substring(pos + cle.length());
+  int sep = val.indexOf(';');
+  if (sep >= 0) val = val.substring(0, sep);
+  val.trim();
+  return val;
+}
+
+void traiterCommandeIA(String ligne) {
+  String etat = extraireChamp(ligne, "STATE=");
+  if (etat.length() == 0) etat = extraireChamp(ligne, "ETAT=");
+  if (etat.length() > 0) {
+    etatIA = etat;
+    iaAlerteActive = (etatIA.indexOf("ANOMALIE") >= 0 || etatIA.indexOf("ALERTE") >= 0);
+  }
+}
+
 void traiterCommande(String ligne) {
   ligne.trim();
   ligne.toUpperCase();
+  if (ligne.startsWith("IA;")) {
+    traiterCommandeIA(ligne);
+    return;
+  }
   if (!ligne.startsWith("CMD;")) return;
 
   if (ligne.indexOf("UNLOCK") >= 0) {
@@ -639,7 +679,7 @@ void lireSerie() {
       traiterCommande(rx);
       rx = "";
     } else if (c != '\r') {
-      if (rx.length() < 80) rx += c;
+      if (rx.length() < 120) rx += c;
     }
   }
 }

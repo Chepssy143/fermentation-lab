@@ -49,7 +49,10 @@
     <div class="card"><b>Labo</b><span id="ouvert">--</span></div>
     <div class="card"><b>Accès</b><span id="acces">--</span></div>
     <div class="card"><b>Geste</b><span id="geste">--</span></div>
+    <div class="card"><b>IA</b><span id="ia">--</span></div>
+    <div class="card"><b>Prévision 10 min</b><span id="ia_pred">--</span></div>
   </div>
+  <div class="lcd" id="ia_reco">IA : —</div>
   <div class="hint">Recettes</div>
   <div class="row">
     <button data-cmd="yaourt">Yaourt</button>
@@ -75,6 +78,7 @@
   <div class="row">
     <button class="ouv" data-cmd="ouvrir">Ouvrir</button>
     <button class="stop" data-cmd="fermer">Fermer</button>
+    <button data-cmd="rapport">Rapport IA</button>
   </div>
 <script>
 async function etat() {
@@ -94,6 +98,9 @@ async function etat() {
     document.getElementById("ouvert").textContent = e.lock ? "FERMÉ" : "OUVERT";
     document.getElementById("acces").textContent = e.acces || "--";
     document.getElementById("geste").textContent = e.geste || "--";
+    document.getElementById("ia").textContent = e.ia_etat || "--";
+    document.getElementById("ia_pred").textContent = e.ia_pred_10m == null ? "--" : e.ia_pred_10m.toFixed(1) + " °C";
+    document.getElementById("ia_reco").textContent = e.ia_rapport || e.ia_reco || "IA : —";
     document.getElementById("lcd").textContent = e.lcd || "";
     const p = document.getElementById("lien");
     p.textContent = e.connected ? "Arduino" : "SIMU";

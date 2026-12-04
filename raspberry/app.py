@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 import json
 import os
 import re
@@ -39,6 +40,11 @@ etat = {
     "geste": "AUCUN",
     "geste_confirme": "AUCUN",
     "acces": "AUCUN",
+    "ia_etat": "NORMAL",
+    "ia_pente": 0.0,
+    "ia_pred_10m": None,
+    "ia_reco": "Atmosphere stable",
+    "ia_rapport": "Aucune analyse IA pour le moment.",
 }
 etat_lock = threading.Lock()
 print_lock = threading.Lock()
@@ -118,6 +124,7 @@ Commandes :
   chauffer / refroidir / stop / auto
   von / voff
   photo
+  rapport / ia
   ouvrir / fermer
   fini
   aide
@@ -128,11 +135,191 @@ Acces :
 Gestes :
   poing = pompe off
   pouce = buzzer off
+  L (pouce+index) = profil suivant
+  auriculaire = photo
   1 doigt = pompe on
   2 doigts = froid
   3 doigts = chaud
   main ouverte = stop (peltier + ventilo)
 """
+
+
+class AnalyseurFermiaIA:
+    """Surveillance fermentation : tendance T° + comportement atypique (sklearn)."""
+
+    def __init__(self, tolerance: float = 1.5, historique_max: int = 25):
+        self.tolerance = tolerance
+        self.historique: deque[tuple[float, float]] = deque(maxlen=historique_max)
+        self.journal: list[dict] = []
+        self.modele_anomalie = None
+        try:
+            from sklearn.ensemble import IsolationForest
+
+            base = np.array(
+                [
+                    [42.0, 0.00, 1, 1, 1],
+                    [41.8, 0.04, 1, 1, 1],
+                    [42.2, -0.04, 1, 0, 1],
+                    [19.0, 0.00, 1, 0, 1],
+                    [19.2, -0.03, 1, 0, 1],
+                    [27.0, 0.01, 0, 0, 1],
+                    [25.0, 0.00, 0, 0, 0],
+                    [20.0, 0.02, 1, 1, 1],
+                ]
+            )
+            self.modele_anomalie = IsolationForest(contamination=0.15, random_state=42)
+            self.modele_anomalie.fit(base)
+        except Exception:
+            self.modele_anomalie = None
+
+    def _tendance_et_prediction(self, minutes_futures: float = 10.0) -> tuple[float, float | None]:
+        if len(self.historique) < 3:
+            if not self.historique:
+                return 0.0, None
+            return 0.0, round(self.historique[-1][1], 2)
+        t_sec = np.array([item[0] for item in self.historique]).reshape(-1, 1)
+        t_min = (t_sec - t_sec[0][0]) / 60.0
+        temps = np.array([item[1] for item in self.historique])
+        if float(np.ptp(t_min)) < 1e-4:
+            return 0.0, round(float(temps[-1]), 2)
+        try:
+            from sklearn.linear_model import LinearRegression
+
+            reg = LinearRegression()
+            reg.fit(t_min, temps)
+            pente = float(reg.coef_[0])
+            pred = float(reg.predict(np.array([[t_min[-1][0] + minutes_futures]]))[0])
+            return round(pente, 3), round(pred, 2)
+        except Exception:
+            pente = float((temps[-1] - temps[0]) / max(float(t_min[-1][0]), 0.01))
+            pred = float(temps[-1] + pente * minutes_futures)
+            return round(pente, 3), round(pred, 2)
+
+    def analyser(
+        self,
+        temp: float | None,
+        sp: float | None,
+        peltier: str,
+        pump: int,
+        fan: int,
+        profil: str,
+        aq: str = "--",
+        wet: int = 1,
+    ) -> dict:
+        if temp is None:
+            return {
+                "etat": "ATTENTE_SONDE",
+                "pente": 0.0,
+                "pred_10m": None,
+                "reco": "En attente de mesure de temperature.",
+                "rapport": self.generer_rapport(),
+                "cmd_arduino": None,
+            }
+
+        maintenant = time.time()
+        self.historique.append((maintenant, float(temp)))
+        pente, pred_10m = self._tendance_et_prediction(10.0)
+        cible = float(sp) if sp is not None else CONSIGNES.get(profil.upper(), 22.0)
+        pelt_actif = 1 if str(peltier).upper() in ("HEAT", "COOL") else 0
+        atypique = False
+        if self.modele_anomalie is not None:
+            x = np.array([[float(temp), pente, pelt_actif, int(bool(pump)), int(bool(fan))]])
+            atypique = int(self.modele_anomalie.predict(x)[0]) == -1
+
+        cmd_arduino = None
+        extra = ""
+        if str(aq).upper() == "MAUV":
+            extra = " Air charge : ventilo conseille."
+        if not wet and profil.upper() in ("YAOURT", "BIERE", "DEMO"):
+            extra += " Eau basse : pompe coupee."
+
+        if atypique:
+            etat_ia = "ANOMALIE"
+            reco = f"Comportement atypique ({profil}) : verifier capteurs, Peltier et circulation." + extra
+            cmd_arduino = "IA;STATE=ANOMALIE"
+        elif pred_10m is not None and abs(pred_10m - cible) > self.tolerance:
+            etat_ia = "ALERTE_DERIVE"
+            reco = (
+                f"Derive prevue ({pred_10m:.1f}C vs cible {cible:.1f}C) : ajustement climat conseille."
+                + extra
+            )
+            cmd_arduino = "IA;STATE=ALERTE_DERIVE"
+        elif abs(float(temp) - cible) > (self.tolerance * 0.65):
+            etat_ia = "SURVEILLANCE"
+            reco = f"Ecart modere ({float(temp):.1f}C / {cible:.1f}C) : suivi actif." + extra
+            cmd_arduino = "IA;STATE=SURVEILLANCE"
+        else:
+            etat_ia = "NORMAL"
+            reco = f"Atmosphere {profil} stable autour de {cible:.1f}C." + extra
+            cmd_arduino = "IA;STATE=NORMAL"
+
+        self.journal.append(
+            {
+                "heure": datetime.now().strftime("%H:%M:%S"),
+                "profil": profil,
+                "temp": round(float(temp), 2),
+                "cible": round(cible, 2),
+                "pente": pente,
+                "pred_10m": pred_10m,
+                "etat": etat_ia,
+                "reco": reco,
+            }
+        )
+        if len(self.journal) > 200:
+            self.journal.pop(0)
+
+        return {
+            "etat": etat_ia,
+            "pente": pente,
+            "pred_10m": pred_10m,
+            "reco": reco,
+            "rapport": self.generer_rapport(),
+            "cmd_arduino": cmd_arduino,
+        }
+
+    def generer_rapport(self) -> str:
+        if not self.journal:
+            return "Aucune mesure IA enregistree."
+        total = len(self.journal)
+        alertes = sum(1 for j in self.journal if j["etat"] != "NORMAL")
+        d = self.journal[-1]
+        pred_txt = f"{d['pred_10m']}C" if d["pred_10m"] is not None else "--"
+        return (
+            f"[{d['heure']}] Profil={d['profil']} | T={d['temp']}C "
+            f"(cible {d['cible']}C, pente={d['pente']}C/min, prev10m={pred_txt}) | "
+            f"IA={d['etat']} | Alertes={alertes}/{total} | {d['reco']}"
+        )
+
+
+analyseur_ia = AnalyseurFermiaIA()
+_dernier_cmd_ia = ""
+
+
+def executer_analyse_ia() -> None:
+    global _dernier_cmd_ia
+    with etat_lock:
+        temp = etat["temp"]
+        sp = etat["sp"]
+        peltier = etat["peltier"]
+        pump = etat["pump"]
+        fan = etat["fan"]
+        profil = etat["profile"]
+        aq = etat.get("aq", "--")
+        wet = etat.get("wet", 1)
+
+    res = analyseur_ia.analyser(temp, sp, peltier, pump, fan, profil, aq, wet)
+
+    with etat_lock:
+        etat["ia_etat"] = res["etat"]
+        etat["ia_pente"] = res["pente"]
+        etat["ia_pred_10m"] = res["pred_10m"]
+        etat["ia_reco"] = res["reco"]
+        etat["ia_rapport"] = res["rapport"]
+
+    cmd = res["cmd_arduino"]
+    if cmd and cmd != _dernier_cmd_ia:
+        _dernier_cmd_ia = cmd
+        envoyer(cmd)
 
 
 def log(message: str) -> None:
@@ -206,7 +393,8 @@ def ligne_etat() -> str:
             f"{etat['peltier']:4} | pompe={pompe} | ventilo={ventilo} | "
             f"air={etat['aq']} {etat['air'] if etat['air'] is not None else '--'} | "
             f"eau={'--' if etat.get('water') is None else ('OK' if etat.get('wet', 1) else 'BASSE')} "
-            f"{etat['water'] if etat.get('water') is not None else 'NC'} | {etat['profile']}"
+            f"{etat['water'] if etat.get('water') is not None else 'NC'} | {etat['profile']} | "
+            f"IA={etat.get('ia_etat', 'NORMAL')} | acces={etat.get('acces', 'AUCUN')}"
         )
 
 
@@ -244,6 +432,11 @@ def document_aliot() -> dict:
             "/doc/geste": etat.get("geste", "AUCUN"),
             "/doc/geste_confirme": etat.get("geste_confirme", "AUCUN"),
             "/doc/acces": etat.get("acces", "AUCUN"),
+            "/doc/ia_etat": etat.get("ia_etat", "NORMAL"),
+            "/doc/ia_pente": etat.get("ia_pente", 0.0),
+            "/doc/ia_pred_10m": etat.get("ia_pred_10m"),
+            "/doc/ia_reco": etat.get("ia_reco", ""),
+            "/doc/ia_compte_rendu": etat.get("ia_rapport", ""),
         }
 
 
@@ -291,10 +484,14 @@ def parser_ligne(ligne: str) -> None:
         if m_lcd:
             etat["lcd"] = " ".join(m_lcd.group(1).split())
         etat["connected"] = True
+
+    executer_analyse_ia()
+
+    with etat_lock:
         evenement = (
             f"{etat['profile']}|{etat['mode']}|{etat['peltier']}|{etat['pump']}|"
             f"{etat['fan']}|{etat['lock']}|{etat['done']}|{etat['aq']}|"
-            f"{etat.get('wet', 1)}|{etat.get('buzz', 0)}"
+            f"{etat.get('wet', 1)}|{etat.get('buzz', 0)}|{etat.get('ia_etat', 'NORMAL')}"
         )
     global _t_affichage, _cle_etat
     maintenant = time.time()
@@ -409,6 +606,7 @@ def envoyer_ou_simuler(serie: str) -> None:
         log(f"Envoyé à l'Arduino : {serie}")
         return
     appliquer_local(serie)
+    executer_analyse_ia()
     log(f"Pas d'Arduino — simulation : {serie}")
     log(ligne_etat())
     pousser_aliot()
@@ -614,6 +812,8 @@ def demarrer_aliot() -> None:
     brancher_doc(obj, "/doc/buzzer", recevoir_cmd_buzzer)
     brancher_action(obj, "ouvrir", lambda data=None, *a, **k: executer("ouvrir"))
     brancher_action(obj, "fermer", lambda data=None, *a, **k: executer("fermer"))
+    brancher_action(obj, "rapport", lambda data=None, *a, **k: executer("rapport"))
+    brancher_action(obj, "ia", lambda data=None, *a, **k: executer("rapport"))
     threading.Thread(target=obj.run, daemon=True, name="aliot").start()
 
 
@@ -691,11 +891,12 @@ def capturer(legende: bool = True) -> np.ndarray:
         pelt = etat["peltier"]
         profil = etat["profile"]
         mode = etat["mode"]
+        ia_etat = etat.get("ia_etat", "NORMAL")
     ligne = f"{profil} {mode}"
     ligne += f"  T={t:.1f}C" if t is not None else "  T=--"
     if sp is not None:
         ligne += f"  consigne={sp:.0f}C"
-    ligne += f"  Peltier={pelt}"
+    ligne += f"  Peltier={pelt}  IA={ia_etat}"
     cv2.rectangle(frame, (0, 0), (frame.shape[1], 40), (0, 0, 0), -1)
     cv2.putText(frame, ligne, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (220, 255, 230), 2)
     return frame
@@ -719,6 +920,18 @@ def executer(saisie: str) -> bool:
         return True
     if cmd == "photo":
         prendre_photo()
+        return True
+    if cmd in ("rapport", "ia"):
+        executer_analyse_ia()
+        with etat_lock:
+            log(f"Compte rendu IA : {etat.get('ia_rapport', '')}")
+        pousser_aliot()
+        return True
+    if cmd in ("suivant", "next", "profil"):
+        with etat_lock:
+            actuel = etat.get("profile") or "YAOURT"
+        suivant = cycle_liste(actuel, PROFILS_CYCLE)
+        envoyer_ou_simuler(f"CMD;PROFILE={suivant}")
         return True
     if cmd in ("stop", "off"):
         arreter_climat()
@@ -984,6 +1197,10 @@ def commande_depuis_leves(leves) -> str | None:
     pouce = bool(leves[0])
     index, majeur, annulaire, auriculaire = leves[1], leves[2], leves[3], leves[4]
     n = int(index) + int(majeur) + int(annulaire) + int(auriculaire)
+    if pouce and index and not majeur and not annulaire and not auriculaire:
+        return "PROFIL SUIVANT"
+    if n == 1 and auriculaire and not index:
+        return "PHOTO"
     if n == 0 and pouce:
         return "BUZZER OFF"
     if n == 0:
@@ -1058,6 +1275,20 @@ def commander_geste(geste: str) -> None:
             etat["geste_confirme"] = geste
         publier_geste()
         return
+    if geste == "PHOTO":
+        prendre_photo()
+        with etat_lock:
+            etat["geste_confirme"] = geste
+        publier_geste()
+        return
+    if geste == "PROFIL SUIVANT":
+        with etat_lock:
+            actuel = etat.get("profile") or "YAOURT"
+        envoyer_ou_simuler(f"CMD;PROFILE={cycle_liste(actuel, PROFILS_CYCLE)}")
+        with etat_lock:
+            etat["geste_confirme"] = geste
+        publier_geste()
+        return
     commandes = {
         "POMPE ON": "CMD;PUMP=1",
         "POMPE OFF": "CMD;PUMP=0",
@@ -1086,7 +1317,7 @@ def boucle_gestes() -> None:
     compteur = 0
     vides = 0
     deja_execute = False
-    log("Mains : pouce=bip off  2=froid  3=chaud  ouverte=stop")
+    log("Mains : pouce=bip  L=profil  pinky=photo  2=froid  3=chaud  ouverte=stop")
     log("Q ferme la fenetre camera")
     t_log = 0.0
     try:
@@ -1140,7 +1371,7 @@ def boucle_gestes() -> None:
                     f"FERMIA - {'ARDUINO' if connecte else 'SIMULATION'}",
                     f"Doigts: {nombre if nombre is not None else '-'}  -> {nouveau}",
                     f"Pompe: {pompe}  Peltier: {peltier}  OK:{confirme}",
-                    "pouce=bip off  2=froid  3=chaud  ouverte=stop",
+                    "L=profil  pinky=photo  2=froid  3=chaud  ouverte=stop",
                 ]
             for i, ligne in enumerate(lignes):
                 cv2.putText(
