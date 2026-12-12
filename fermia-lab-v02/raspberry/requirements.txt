@@ -1,0 +1,11 @@
+# Fermia Lab v0.2 — sur le Raspberry Pi :
+#   python3 -m venv --system-site-packages .venv   (pour garder picamera2 du systeme)
+#   source .venv/bin/activate && pip install -r requirements.txt
+pyserial>=3.5
+opencv-python>=4.8          # pas "headless" : il faut la fenetre de la camera
+numpy>=1.24
+scikit-learn>=1.3           # IA (IsolationForest + regression lineaire)
+mediapipe>=0.10             # gestes de la main
+aliot-py                    # ALIVEcode
+mfrc522; platform_machine == "aarch64" or platform_machine == "armv7l"   # badge RC-522 (Pi seulement)
+spidev; platform_machine == "aarch64" or platform_machine == "armv7l"

@@ -1,0 +1,4 @@
+# Badges autorises a ouvrir Fermia : UID nom (une carte par ligne)
+# Pour en ajouter : dans projet.py tape   ajouter_badge Imane   puis approche la carte.
+# Exemple (a remplacer par le vrai UID affiche quand tu badges) :
+# 123456789012 Imane

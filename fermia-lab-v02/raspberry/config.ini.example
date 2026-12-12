@@ -1,0 +1,10 @@
+; Copie ce fichier en config.ini (a cote de projet.py) et colle TES valeurs.
+; Ne mets jamais config.ini sur GitHub : il contient ton jeton.
+[DEFAULT]
+ws_url = wss://alivecode.ca/iotgateway/
+api_url = https://alivecode.ca/api
+
+[fermia]
+obj_id = COLLE_ICI
+auth_token = COLLE_ICI
+main = projet.py

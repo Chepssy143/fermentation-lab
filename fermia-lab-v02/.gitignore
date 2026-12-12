@@ -1,0 +1,6 @@
+raspberry/config.ini
+raspberry/donnees/
+raspberry/captures/
+raspberry/models/
+raspberry/.venv/
+__pycache__/
