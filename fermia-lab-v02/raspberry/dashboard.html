@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Fermia Lab</title>
+<style>
+:root {
+  --bg: #0e1411; --panel: #17201b; --panel2: #1f2b24; --ligne: #2b3a31;
+  --txt: #e8f0ea; --dim: #8fa598; --vert: #4ade80; --ambre: #fbbf24; --rouge: #f87171;
+  --bleu: #60a5fa; --chaud: #fb923c;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt);
+  font: 16px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden;
+  user-select: none; touch-action: manipulation; }
+#app { display: grid; grid-template-columns: 92px 1fr; height: 100%; }
+nav { background: var(--panel); border-right: 1px solid var(--ligne); display: flex; flex-direction: column; }
+nav .logo { padding: 12px 8px; text-align: center; font-weight: 700; color: var(--vert); font-size: 15px; letter-spacing: .5px; }
+nav button { flex: 1; background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border-left: 4px solid transparent; cursor: pointer; }
+nav button svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+nav button.on { color: var(--txt); background: var(--panel2); border-left-color: var(--vert); }
+main { position: relative; min-width: 0; }
+.page { display: none; position: absolute; inset: 0; padding: 12px; overflow-y: auto; }
+.page.on { display: block; }
+header.bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+header.bar h1 { font-size: 18px; margin: 0; flex: 1; }
+.pill { padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--panel2); color: var(--dim); }
+.pill.ok { color: var(--vert); } .pill.warn { color: var(--ambre); } .pill.bad { color: var(--rouge); }
+.grid { display: grid; gap: 10px; }
+.g2 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+.card { background: var(--panel); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.card h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); font-weight: 600; }
+.big { font-size: 52px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.mid { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dim { color: var(--dim); } .sm { font-size: 13px; }
+.vert { color: var(--vert); } .ambre { color: var(--ambre); } .rouge { color: var(--rouge); } .bleu { color: var(--bleu); } .chaud { color: var(--chaud); }
+canvas { width: 100%; height: 170px; display: block; }
+.barre { height: 12px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 8px 0 4px; }
+.barre > i { display: block; height: 100%; width: 0; background: var(--vert); border-radius: 99px; transition: width .6s; }
+.btns { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); }
+.btn { min-height: 62px; border-radius: 14px; border: 1px solid var(--ligne); background: var(--panel2); color: var(--txt);
+  font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; }
+.btn:active { transform: scale(.97); background: var(--ligne); }
+.btn.chaud { border-color: var(--chaud); } .btn.froid { border-color: var(--bleu); }
+.btn.stop { border-color: var(--rouge); color: var(--rouge); }
+.btn.on { background: #1e3a2a; border-color: var(--vert); }
+h3 { margin: 14px 0 6px; font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: .8px; }
+.ligne { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--ligne); }
+.ligne:last-child { border: 0; }
+.ligne b { font-variant-numeric: tabular-nums; text-align: right; }
+.journal div { padding: 5px 0; border-bottom: 1px solid var(--ligne); font-size: 14px; }
+.tag { display: inline-block; min-width: 92px; color: var(--dim); font-size: 12px; font-weight: 600; }
+.jauge { width: 130px; height: 130px; flex: none; }
+.row { display: flex; gap: 14px; align-items: center; }
+#toast { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--panel2);
+  border: 1px solid var(--ligne); padding: 8px 16px; border-radius: 99px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+#toast.on { opacity: 1; }
+@media (max-width: 640px) { #app { grid-template-columns: 1fr; grid-template-rows: 1fr 62px; }
+  nav { order: 2; flex-direction: row; border-right: 0; border-top: 1px solid var(--ligne); } nav .logo { display: none; }
+  nav button { border-left: 0; border-top: 3px solid transparent; } nav button.on { border-top-color: var(--vert); }
+  .g3, .g4 { grid-template-columns: 1fr 1fr; } .big { font-size: 44px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav>
+    <div class="logo">FERMIA</div>
+    <button data-p="accueil" class="on"><svg viewBox="0 0 24 24"><path d="M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>Accueil</button>
+    <button data-p="ia"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4 4 4 0 0 0-3 6.5A4 4 0 0 0 9 20h6a4 4 0 0 0 4-6.5A4 4 0 0 0 16 7a4 4 0 0 0-4-4zM12 8v8M9 12h6"/></svg>IA</button>
+    <button data-p="climat"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Climat</button>
+    <button data-p="journal"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>Journal</button>
+  </nav>
+  <main>
+    <!-- ACCUEIL -->
+    <section class="page on" id="p-accueil">
+      <header class="bar"><h1 id="h-profil">Fermia Lab</h1><span class="pill" id="pl-ard">Arduino</span><span class="pill" id="pl-lab">Labo</span><span class="pill" id="pl-ia">IA</span></header>
+      <div class="grid g2" style="grid-template-columns: 1.1fr 1fr">
+        <div class="card">
+          <h2>Température</h2>
+          <div class="row"><div class="big" id="t-temp">--</div><div><div class="dim sm">consigne</div><div class="mid" id="t-sp">--</div></div></div>
+          <div class="sm dim" id="t-sous" style="margin-top:6px">&nbsp;</div>
+        </div>
+        <div class="card">
+          <h2>Fermentation</h2>
+          <div class="row">
+            <svg class="jauge" viewBox="0 0 120 120" style="width:96px;height:96px"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--panel2)" stroke-width="12"/><circle id="j-arc" cx="60" cy="60" r="50" fill="none" stroke="var(--vert)" stroke-width="12" stroke-linecap="round" stroke-dasharray="314" stroke-dashoffset="314" transform="rotate(-90 60 60)" style="transition:stroke-dashoffset .6s"/><text id="j-txt" x="60" y="68" text-anchor="middle" fill="var(--txt)" font-size="26" font-weight="700">--</text></svg>
+            <div><div class="dim sm">Score qualité</div><div class="mid" id="a-grade">--</div><div class="sm dim" id="a-rest">&nbsp;</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:10px"><h2>Température — dernières minutes</h2><canvas id="graph"></canvas></div>
+      <div class="grid g4" style="margin-top:10px">
+        <div class="card"><h2>Peltier</h2><div class="mid" id="s-pel">--</div></div>
+        <div class="card"><h2>Ventilo</h2><div class="mid" id="s-fan">--</div></div>
+        <div class="card"><h2>Air</h2><div class="mid" id="s-air">--</div></div>
+        <div class="card"><h2>Eau</h2><div class="mid" id="s-eau">--</div></div>
+      </div>
+    </section>
+
+    <!-- IA -->
+    <section class="page" id="p-ia">
+      <header class="bar"><h1>Intelligence artificielle</h1><span class="pill" id="ia-pl">--</span></header>
+      <div class="card" style="margin-bottom:10px"><h2>Compte rendu</h2><div id="ia-reco" style="font-size:18px">--</div></div>
+      <div class="grid g3">
+        <div class="card"><h2>Prévision 10 min</h2><div class="mid" id="ia-pred">--</div><div class="sm dim" id="ia-pente">pente --</div></div>
+        <div class="card"><h2>Arrivée à la consigne</h2><div class="mid" id="ia-eta">--</div><div class="sm dim" id="ia-eta2">&nbsp;</div></div>
+        <div class="card"><h2>Alertes</h2><div class="mid" id="ia-alertes">--</div><div class="sm dim" id="ia-an">&nbsp;</div></div>
+      </div>
+      <h3>IA n°1 · Score de qualité et progrès</h3>
+      <div class="card">
+        <div class="row"><div class="mid" id="q-score" style="min-width:90px">--</div>
+          <div style="flex:1"><div class="barre"><i id="q-barre"></i></div><div class="sm dim" id="q-txt">--</div></div></div>
+        <div class="grid g3" style="margin-top:8px">
+          <div><span class="dim sm">Dans la plage</span><div class="mid" id="q-plage">--</div></div>
+          <div><span class="dim sm">Stabilité 30 min</span><div class="mid" id="q-stab">--</div></div>
+          <div><span class="dim sm">Écart-type</span><div class="mid" id="q-std">--</div></div>
+        </div>
+      </div>
+      <h3>IA n°2 · Apprentissage thermique</h3>
+      <div class="grid g2">
+        <div class="card"><h2>Chauffe <span class="chaud">▲</span></h2><div class="mid" id="th-c">--</div><div class="sm dim" id="th-cs">--</div><div class="barre"><i id="th-cb" style="background:var(--chaud)"></i></div></div>
+        <div class="card"><h2>Refroidissement <span class="bleu">▼</span></h2><div class="mid" id="th-f">--</div><div class="sm dim" id="th-fs">--</div><div class="barre"><i id="th-fb" style="background:var(--bleu)"></i></div></div>
+      </div>
+      <h3>Détails du modèle</h3>
+      <div class="card" id="ia-det"></div>
+    </section>
+
+    <!-- CLIMAT -->
+    <section class="page" id="p-climat">
+      <header class="bar"><h1>Commandes</h1><span class="pill" id="c-info">--</span></header>
+      <h3 style="margin-top:0">Profil</h3>
+      <div class="btns" style="grid-template-columns:repeat(5,1fr)" id="b-profils"></div>
+      <h3>Climat</h3>
+      <div class="btns" style="grid-template-columns:repeat(4,1fr)">
+        <button class="btn chaud" data-c="chauffer">Chauffer</button>
+        <button class="btn froid" data-c="refroidir">Refroidir</button>
+        <button class="btn" data-c="auto">Auto</button>
+        <button class="btn stop" data-c="stop">STOP</button>
+      </div>
+      <h3>Consigne</h3>
+      <div class="btns" style="grid-template-columns:70px 1fr 70px">
+        <button class="btn" id="sp-moins">−</button>
+        <div class="card" style="text-align:center;padding:8px"><span class="mid" id="sp-val">--</span></div>
+        <button class="btn" id="sp-plus">+</button>
+      </div>
+      <h3>Équipements</h3>
+      <div class="btns" style="grid-template-columns:repeat(4,1fr)">
+        <button class="btn" data-c="von">Ventilo ON</button><button class="btn" data-c="voff">Ventilo OFF</button>
+        <button class="btn" data-c="vauto">Ventilo auto</button><button class="btn" data-c="silence">Silence</button>
+        <button class="btn" data-c="pon">Pompe ON</button><button class="btn" data-c="poff">Pompe OFF</button>
+        <button class="btn" data-c="ouvrir">Ouvrir labo</button><button class="btn" data-c="fermer">Fermer labo</button>
+      </div>
+      <button class="btn" data-c="fini" style="width:100%;margin-top:10px">Fermentation terminée</button>
+    </section>
+
+    <!-- JOURNAL -->
+    <section class="page" id="p-journal">
+      <header class="bar"><h1>Journal et statistiques</h1><span class="pill" id="j-total">--</span></header>
+      <div class="grid g2">
+        <div class="card"><h2>Aujourd'hui</h2><div id="st-j"></div></div>
+        <div class="card"><h2>7 derniers jours</h2><div id="st-s"></div></div>
+      </div>
+      <h3>Derniers événements</h3>
+      <div class="card journal" id="jr"></div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1, u = "") => v == null ? "--" : Number(v).toFixed(d) + u;
+const dureeMin = m => m == null ? "--" : m >= 120 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}` : `${Math.round(m)} min`;
+let D = null, spLocal = null;
+
+// ---------- navigation ----------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, .page").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $("p-" + b.dataset.p).classList.add("on"); dessiner();
+});
+
+// ---------- commandes ----------
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove("on"), 1800); }
+async function cmd(c) {
+  try {
+    const r = await fetch("/api/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: c }) });
+    const j = await r.json(); toast(j.ok ? "✓ " + c : "✗ " + j.msg); setTimeout(charger, 400);
+  } catch (e) { toast("Pas de connexion"); }
+}
+document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => cmd(b.dataset.c));
+["yaourt", "biere", "pate", "terre", "demo"].forEach(p => {
+  const b = document.createElement("button"); b.className = "btn"; b.dataset.profil = p;
+  b.textContent = p[0].toUpperCase() + p.slice(1).replace("biere", "ière"); b.onclick = () => cmd(p); $("b-profils").appendChild(b);
+});
+$("b-profils").children[1].textContent = "Bière";
+function changerSp(delta) {
+  const base = spLocal ?? D?.etat?.sp ?? 20; spLocal = Math.min(45, Math.max(4, Math.round((base + delta) * 2) / 2));
+  $("sp-val").textContent = spLocal.toFixed(1) + " °C"; clearTimeout(changerSp.h);
+  changerSp.h = setTimeout(() => { cmd("sp " + spLocal); spLocal = null; }, 900);
+}
+$("sp-moins").onclick = () => changerSp(-0.5); $("sp-plus").onclick = () => changerSp(0.5);
+
+// ---------- graphique ----------
+function dessiner() {
+  const c = $("graph"); if (!c || !D || !c.offsetWidth) return;
+  const dpr = devicePixelRatio || 1, W = c.offsetWidth, H = c.offsetHeight;
+  c.width = W * dpr; c.height = H * dpr; const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const s = D.serie; const css = getComputedStyle(document.documentElement);
+  g.font = "11px system-ui"; g.fillStyle = css.getPropertyValue("--dim");
+  if (s.length < 2) { g.fillText("En attente de mesures…", 10, 20); return; }
+  const t0 = s[0][0], t1 = s[s.length - 1][0] || t0 + 1;
+  const vals = s.flatMap(p => [p[1], p[2]]).filter(v => v != null);
+  let lo = Math.min(...vals) - 1, hi = Math.max(...vals) + 1;
+  const X = t => 36 + (t - t0) / Math.max(1, t1 - t0) * (W - 44), Y = v => H - 16 - (v - lo) / (hi - lo) * (H - 26);
+  g.strokeStyle = css.getPropertyValue("--ligne"); g.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, y = Y(v); g.beginPath(); g.moveTo(36, y); g.lineTo(W - 6, y); g.stroke(); g.fillText(v.toFixed(0), 6, y + 4); }
+  g.setLineDash([5, 4]); g.strokeStyle = css.getPropertyValue("--ambre"); g.beginPath(); let d = false;
+  s.forEach(p => { if (p[2] == null) return; d ? g.lineTo(X(p[0]), Y(p[2])) : g.moveTo(X(p[0]), Y(p[2])); d = true; }); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = css.getPropertyValue("--vert"); g.lineWidth = 2.5; g.lineJoin = "round"; g.beginPath();
+  s.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  g.fillStyle = css.getPropertyValue("--dim"); g.fillText(`${dureeMin((t1 - t0) / 60)} d'historique`, 40, H - 3);
+}
+
+// ---------- affichage ----------
+const ligne = (a, b) => `<div class="ligne"><span class="dim">${a}</span><b>${b}</b></div>`;
+function statsHtml(s) {
+  return ligne("T moyenne", fmt(s.temp_moy, 1, " °C")) + ligne("T min / max", `${fmt(s.temp_min, 1)} / ${fmt(s.temp_max, 1)} °C`) +
+    ligne("Chauffe", dureeMin(s.chauffe_min)) + ligne("Froid", dureeMin(s.froid_min)) + ligne("Fermentations", s.fermentations) +
+    ligne("Ouvertures", s.ouvertures) + ligne("Badges refusés", s.badges_refuses) + ligne("Eau basse", s.eau_basse) + ligne("Alertes IA", s.alertes_ia);
+}
+function pill(id, txt, cls) { const e = $(id); e.textContent = txt; e.className = "pill " + (cls || ""); }
+function afficher() {
+  const e = D.etat, ia = D.ia;
+  $("h-profil").textContent = "Fermia · " + e.profile[0] + e.profile.slice(1).toLowerCase();
+  pill("pl-ard", e.connected ? "Arduino ✓" : "Simulation", e.connected ? "ok" : "warn");
+  pill("pl-lab", e.lock ? "Labo fermé" : "Labo ouvert", e.lock ? "" : "warn");
+  const clsIA = { NORMAL: "ok", EN_ROUTE: "ok", APPRENTISSAGE: "", DERIVE: "warn", ANOMALIE: "bad" }[e.ia_etat] || "";
+  pill("pl-ia", "IA " + e.ia_etat.replace("_", " ").toLowerCase(), clsIA); pill("ia-pl", e.ia_etat.replace("_", " "), clsIA);
+
+  $("t-temp").textContent = e.temp == null ? "--" : e.temp.toFixed(1) + "°";
+  const ec = e.temp != null && e.sp != null ? e.temp - e.sp : null;
+  $("t-temp").className = "big " + (ec == null ? "" : Math.abs(ec) <= 1.5 ? "vert" : ec < 0 ? "bleu" : "chaud");
+  $("t-sp").textContent = fmt(e.sp, 1, "°");
+  $("t-sous").textContent = ec == null ? "Sonde en attente" : Math.abs(ec) <= 1.5 ? "Dans la plage" : `Écart ${ec > 0 ? "+" : ""}${ec.toFixed(1)} °C`;
+  const sc = e.ia_score, arc = $("j-arc");
+  $("j-txt").textContent = sc == null ? "--" : sc; arc.style.strokeDashoffset = 314 * (1 - (sc ?? 0) / 100);
+  arc.style.stroke = sc == null ? "var(--ligne)" : sc >= 65 ? "var(--vert)" : sc >= 40 ? "var(--ambre)" : "var(--rouge)";
+  $("a-grade").textContent = e.ia_grade;
+  $("a-rest").textContent = e.done ? "Terminée ✓" : e.ia_restant_min == null ? "Calcul en cours…" : `Fin dans ~${dureeMin(e.ia_restant_min)}`;
+  $("s-pel").textContent = { HEAT: "Chauffe", COOL: "Froid", OFF: "Repos" }[e.peltier] || e.peltier;
+  $("s-pel").className = "mid " + (e.peltier === "HEAT" ? "chaud" : e.peltier === "COOL" ? "bleu" : "");
+  $("s-fan").textContent = e.fan ? "ON" : "OFF"; $("s-fan").className = "mid " + (e.fan ? "vert" : "dim");
+  $("s-air").textContent = { BON: "Bon", MOYEN: "Moyen", MAUVAIS: "Mauvais" }[e.aq] || e.aq;
+  $("s-air").className = "mid " + ({ BON: "vert", MOYEN: "ambre", MAUVAIS: "rouge" }[e.aq] || "dim");
+  $("s-eau").textContent = e.water == null ? "--" : e.wet ? "OK" : "BASSE"; $("s-eau").className = "mid " + (e.water == null ? "dim" : e.wet ? "vert" : "rouge");
+
+  // IA
+  $("ia-reco").textContent = e.ia_reco || "--";
+  $("ia-pred").textContent = fmt(e.ia_pred_10m, 1, " °C"); $("ia-pente").textContent = "pente " + (e.ia_pente >= 0 ? "+" : "") + fmt(e.ia_pente, 3) + " °C/min";
+  const eta = e.ia_eta_min ?? e.ia_eta_appris;
+  $("ia-eta").textContent = ec != null && Math.abs(ec) <= 1.5 ? "Atteint ✓" : dureeMin(eta);
+  $("ia-eta2").textContent = e.ia_eta_min != null ? "régression (10 min)" : e.ia_eta_appris != null ? "vitesse apprise du labo" : "—";
+  $("ia-alertes").textContent = `${ia.alertes}`; $("ia-an").textContent = `sur ${ia.analyses} analyses`;
+  $("q-score").textContent = sc == null ? "--" : sc + "/100"; $("q-barre").style.width = (e.ia_progres * 100) + "%";
+  $("q-txt").textContent = `Progrès ${Math.round(e.ia_progres * 100)} % de ${dureeMin((ia.duree_cible_h || 0) * 60)} (temps dans la plage)`;
+  const det = e.ia_details || {};
+  $("q-plage").textContent = det.dans_plage_pct == null ? "--" : det.dans_plage_pct + " %";
+  $("q-stab").textContent = det.stabilite == null ? "--" : det.stabilite + " %"; $("q-std").textContent = fmt(det.ecart_type, 2, " °C");
+  const th = (v, s, n, vid, sid, bid) => {
+    $(vid).textContent = v == null ? "Apprentissage…" : v.toFixed(2) + " °C/min";
+    $(sid).textContent = s == null ? `${n} mesures (référence après 20)` : `Santé ${s} % de la référence`;
+    $(bid).style.width = Math.min(100, s ?? 0) + "%"; $(bid).style.background = s == null ? "var(--ligne)" : s < 50 ? "var(--rouge)" : s < 75 ? "var(--ambre)" : $(bid).dataset.c || "var(--vert)";
+  };
+  th(e.ia_vit_chauffe, e.ia_sante_chauffe, ia.obs_chauffe, "th-c", "th-cs", "th-cb");
+  th(e.ia_vit_froid, e.ia_sante_froid, ia.obs_froid, "th-f", "th-fs", "th-fb");
+  $("ia-det").innerHTML = ligne("Modèle", ia.modele) +
+    ligne("Entrées de l'IA", `écart ${fmt(det.ecart, 2)} °C · pente ${fmt(det.pente, 3)} · sens ${det.sens ?? "--"}`) +
+    ligne("Score d'anomalie", det.score == null ? "--" : `${det.score} (négatif = anormal)`) +
+    ligne("Mesures analysées", `${det.points ?? 0} sur ${dureeMin((det.duree_s || 0) / 60)}`) + ligne("Tolérance", "± " + ia.tolerance + " °C");
+
+  // Climat
+  document.querySelectorAll("[data-profil]").forEach(b => b.classList.toggle("on", b.dataset.profil === e.profile.toLowerCase()));
+  $("c-info").textContent = `${e.mode} · ${e.peltier}`; if (spLocal == null) $("sp-val").textContent = fmt(e.sp, 1, " °C");
+
+  // Journal
+  $("j-total").textContent = D.total_fermentations + " fermentations";
+  $("st-j").innerHTML = statsHtml(D.stats_jour); $("st-s").innerHTML = statsHtml(D.stats_semaine);
+  $("jr").innerHTML = D.journal.slice().reverse().map(l => {
+    const [h, t, ...r] = l.split(" "); return `<div><span class="dim">${h}</span> <span class="tag">${t}</span> ${r.join(" ")}</div>`;
+  }).join("") || '<span class="dim">Aucun événement</span>';
+  dessiner();
+}
+async function charger() {
+  try { D = await (await fetch("/api/etat")).json(); afficher(); document.body.style.opacity = 1; }
+  catch (e) { pill("pl-ard", "Hors ligne", "bad"); }
+}
+charger(); setInterval(charger, 2000); addEventListener("resize", dessiner);
+document.addEventListener("contextmenu", e => e.preventDefault());
+</script>
+</body>
+</html>

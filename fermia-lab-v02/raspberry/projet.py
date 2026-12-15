@@ -6,8 +6,9 @@ Role du Python :
   - ALIVEcode : update_doc (tableau de bord) + get_doc (verification / lecture)
   - IA (scikit-learn) : IsolationForest + regression lineaire sur la temperature
   - MediaPipe : gestes de la main
+  - Tableau de bord tactile (dashboard.py) : http://IP:8080, IA score qualite + apprentissage thermique
   - NOUVEAU v0.2 : badge RFID RC-522 (acces au labo) + journal des evenements + statistiques
-  - v0.2 : plus de pompe, le bain-marie se remplit a la main (le capteur d'eau donne l'alarme)
+  - Pompe : circule pendant la chauffe et vide le bain a la fin ; remplissage a la main
 
 Lancer :  python projet.py
 L'Arduino garde la regulation temps reel. Le Python commande, analyse et enregistre.
@@ -42,6 +43,9 @@ DONNEES.mkdir(exist_ok=True)
 FICHIER_BADGES = ROOT / "badges.txt"
 FICHIER_JOURNAL = DONNEES / "journal.jsonl"
 FICHIER_STATS = DONNEES / "stats_jours.json"
+FICHIER_THERMIQUE = DONNEES / "thermique.json"
+DASH_HOTE = os.environ.get("FERMIA_DASH_HOST", "0.0.0.0")
+DASH_PORT = int(os.environ.get("FERMIA_DASH_PORT", "8080"))
 
 ALIOT_OBJ = os.environ.get("ALIOT_OBJ", "fermia")
 FRAMES_GESTE = 6                     # un geste doit tenir 6 images pour etre execute
@@ -51,6 +55,7 @@ HYST_IA = 0.5                        # ecart sous lequel on ne calcule pas d'heu
 
 PROFILS_CYCLE = ["YAOURT", "BIERE", "PATE", "TERRE", "DEMO"]
 PELTIER_CYCLE = ["OFF", "HEAT", "COOL"]
+DUREES_CIBLE_H = {"YAOURT": 8.0, "BIERE": 168.0, "PATE": 1.5, "TERRE": 24.0, "DEMO": 0.1}
 CONSIGNES = {"YAOURT": 42.0, "BIERE": 19.0, "PATE": 27.0, "TERRE": 25.0, "DEMO": 18.0}
 
 COMMANDES = {
@@ -62,7 +67,9 @@ COMMANDES = {
     "auto": "CMD;MODE=AUTO", "manuel": "CMD;MODE=MANUAL", "manual": "CMD;MODE=MANUAL",
     "ouvrir": "CMD;UNLOCK", "open": "CMD;UNLOCK", "fermer": "CMD;LOCK", "lock": "CMD;LOCK",
     "fini": "CMD;DONE",
+    "airmauvais": "CMD;AIR=600", "airbon": "CMD;AIR=100", "airauto": "CMD;AIR=AUTO",
     "von": "CMD;FAN=1", "voff": "CMD;FAN=0", "vauto": "CMD;FAN=AUTO",
+    "pon": "CMD;PUMP=1", "poff": "CMD;PUMP=0", "pauto": "CMD;PUMP=AUTO",
     "silence": "CMD;BUZZER=0", "bipoff": "CMD;BUZZER=0", "buzzer_auto": "CMD;BUZZER=AUTO",
 }
 
@@ -72,6 +79,7 @@ Commandes :
   chauffer / refroidir / stop / auto       climat (stop = Peltier + ventilo off)
   sp 30                                    consigne perso (4 a 45 C)
   von / voff / vauto                       ventilo
+  pon / poff / pauto                       pompe (jamais sans eau)
   silence / buzzer_auto                    buzzer
   ouvrir / fermer                          labo (comme un badge)
   badge <uid>                              simuler un badge (test sans lecteur)
@@ -90,13 +98,16 @@ Gestes :
 # =============================================================================
 etat = {
     "temp": None, "sp": None, "mode": "AUTO", "peltier": "OFF",
-    "fan": 0, "air": None, "aq": "--",
+    "fan": 0, "pump": 0, "air": None, "aq": "--",
     "water": None, "wet": 1,
     "profile": "YAOURT", "ok": 0, "lock": 1, "done": 0, "buzz": 0, "lcd": "",
     "connected": False,
     "geste": "AUCUN", "geste_confirme": "AUCUN",
     "ia_etat": "APPRENTISSAGE", "ia_pente": 0.0, "ia_pred_10m": None, "ia_eta_min": None,
     "ia_reco": "", "ia_rapport": "",
+    "ia_score": None, "ia_grade": "--", "ia_progres": 0.0, "ia_restant_min": None,
+    "ia_vit_chauffe": None, "ia_vit_froid": None, "ia_sante_chauffe": None, "ia_sante_froid": None,
+    "ia_eta_appris": None, "ia_details": {},
     "dernier_acces": "aucun",
 }
 etat_lock = threading.RLock()
@@ -262,6 +273,7 @@ class AnalyseurFermiaIA:
         self.historique: deque[tuple[float, float]] = deque()
         self._regime = None
         self._depuis_anomalie = None
+        self.details: dict = {}
         rng = np.random.default_rng(42)
         n = 400
         chauffe = np.column_stack([rng.uniform(-25, -0.3, n), rng.uniform(0.02, 0.8, n), np.ones(n)])
@@ -304,6 +316,8 @@ class AnalyseurFermiaIA:
 
         ecart = float(temp) - cible
         duree = self.historique[-1][0] - self.historique[0][0]
+        self.details = {"ecart": round(ecart, 2), "pente": 0.0, "sens": sens, "score": None,
+                        "points": len(self.historique), "duree_s": int(duree)}
         if duree < self.MIN_DUREE_S or len(self.historique) < self.MIN_POINTS:
             etat_ia = "NORMAL" if abs(ecart) <= self.tolerance else "APPRENTISSAGE"
             return {"etat": etat_ia, "pente": 0.0, "pred_10m": None, "eta_min": None,
@@ -318,6 +332,8 @@ class AnalyseurFermiaIA:
         if profil != "DEMO":                   # en DEMO la temperature est simulee (trop rapide)
             x = self._mettre_a_echelle(np.array([[ecart, pente, sens]]))
             anomalie = int(self.modele.predict(x)[0]) == -1
+            self.details["score"] = round(float(self.modele.decision_function(x)[0]), 3)
+        self.details["pente"] = pente
 
         bloque = sens != 0 and abs(ecart) > self.tolerance and pente * sens <= 0.005 and duree >= 180
         if (anomalie or bloque) and sens != 0 and pente * sens <= 0.005:
@@ -346,7 +362,123 @@ class AnalyseurFermiaIA:
         return {"etat": etat_ia, "pente": pente, "pred_10m": pred, "eta_min": eta, "reco": reco}
 
 
+class SuiviFermentation:
+    """
+    IA n°1 — SCORE DE QUALITE + PROGRES : note la fermentation de 0 a 100 en direct.
+    Score = temps passe dans la plage (65 %) + stabilite de la T sur 30 min (25 %) + absence d'anomalies (10 %).
+    Progres = temps cumule DANS la plage / duree cible du profil (yaourt 8 h, pate 1 h 30...).
+    Le chrono ne tourne que si la T est bonne : une panne repousse l'heure de fin.
+    """
+
+    def __init__(self):
+        self.profil = None
+        self.reset(None)
+
+    def reset(self, profil) -> None:
+        self.profil = profil
+        self.debut = time.time()
+        self.dans_plage_s = self.total_s = self.anomalie_s = 0.0
+        self.recent: deque[tuple[float, float]] = deque()
+        self._t_prec = None
+
+    def maj(self, temp, cible, profil: str, etat_ia: str, fini: bool, tolerance: float = 1.5) -> dict:
+        now = time.time()
+        if profil != self.profil:
+            self.reset(profil)
+        dt = 0.0 if self._t_prec is None else min(now - self._t_prec, 30.0)
+        self._t_prec = now
+        if temp is not None and cible is not None and not fini:
+            ecart = float(temp) - float(cible)
+            self.total_s += dt
+            if abs(ecart) <= tolerance:
+                self.dans_plage_s += dt
+            if etat_ia == "ANOMALIE":
+                self.anomalie_s += dt
+            self.recent.append((now, ecart))
+            while self.recent and now - self.recent[0][0] > 1800:
+                self.recent.popleft()
+        cible_s = DUREES_CIBLE_H.get(profil, 8.0) * 3600
+        progres = min(1.0, self.dans_plage_s / cible_s)
+        if self.total_s < 60 or len(self.recent) < 5:
+            return {"score": None, "grade": "--", "progres": round(progres, 3), "restant_min": None,
+                    "dans_plage_pct": None, "stabilite": None, "ecart_type": None}
+        ratio = self.dans_plage_s / self.total_s
+        ecarts = np.array([e for _, e in self.recent])
+        std = float(np.std(ecarts))
+        stabilite = max(0.0, 1.0 - std / 3.0)
+        propre = 1.0 - min(1.0, 5.0 * self.anomalie_s / self.total_s)
+        score = int(round(100 * (0.65 * ratio + 0.25 * stabilite + 0.10 * propre)))
+        grade = "EXCELLENT" if score >= 85 else "BON" if score >= 65 else "MOYEN" if score >= 40 else "FAIBLE"
+        restant = None if fini else round(max(0.0, cible_s - self.dans_plage_s) / 60.0, 1)
+        return {"score": score, "grade": grade, "progres": round(progres, 3), "restant_min": restant,
+                "dans_plage_pct": round(100 * ratio), "stabilite": round(100 * stabilite),
+                "ecart_type": round(std, 2)}
+
+
+class ApprentissageThermique:
+    """
+    IA n°2 — APPRENTISSAGE THERMIQUE : l'IA apprend la vitesse reelle de CHAUFFE et de REFROIDISSEMENT
+    de TON labo (C/min, moyenne glissante) et la garde sur disque. Elle sert a :
+      - donner une heure d'arrivee des la 1re seconde (sans attendre 2 min de mesures) ;
+      - juger la SANTE du Peltier : vitesse actuelle / vitesse de reference (apprise au debut).
+        Sous 50 % : alerte "Peltier / dissipateur / couvercle a verifier" avant la panne complete.
+    """
+    ALPHA = 0.15
+    PAS_S = 30.0
+    N_REFERENCE = 20
+
+    def __init__(self, fichier: Path):
+        self.fichier = fichier
+        self.v = {"HEAT": None, "COOL": None}
+        self.ref = {"HEAT": None, "COOL": None}
+        self.n = {"HEAT": 0, "COOL": 0}
+        self._t = {"HEAT": 0.0, "COOL": 0.0}
+        self._t_sauve = 0.0
+        if fichier.exists():
+            try:
+                d = json.loads(fichier.read_text(encoding="utf-8"))
+                for k in self.v:
+                    self.v[k], self.ref[k], self.n[k] = d["v"].get(k), d["ref"].get(k), d["n"].get(k, 0)
+            except (json.JSONDecodeError, KeyError, AttributeError):
+                pass
+
+    def observer(self, peltier: str, pente: float, ecart: float, tolerance: float) -> None:
+        sens = peltier.upper()
+        if sens not in self.v or abs(ecart) <= 2 * tolerance:
+            return
+        signe = 1 if sens == "HEAT" else -1
+        if pente * signe <= 0.005 or time.time() - self._t[sens] < self.PAS_S:
+            return
+        self._t[sens] = time.time()
+        vit = abs(pente)
+        self.v[sens] = vit if self.v[sens] is None else (1 - self.ALPHA) * self.v[sens] + self.ALPHA * vit
+        self.n[sens] += 1
+        if self.ref[sens] is None and self.n[sens] >= self.N_REFERENCE:
+            self.ref[sens] = self.v[sens]
+        if time.time() - self._t_sauve > 60:
+            self.sauvegarder()
+
+    def sauvegarder(self) -> None:
+        self._t_sauve = time.time()
+        self.fichier.write_text(json.dumps({"v": self.v, "ref": self.ref, "n": self.n}, indent=1),
+                                encoding="utf-8")
+
+    def eta_min(self, ecart: float, tolerance: float) -> float | None:
+        if abs(ecart) <= tolerance:
+            return None
+        v = self.v["HEAT" if ecart < 0 else "COOL"]
+        return round((abs(ecart) - tolerance) / v, 1) if v else None
+
+    def sante(self, sens: str) -> int | None:
+        if self.v[sens] and self.ref[sens]:
+            return int(round(100 * self.v[sens] / self.ref[sens]))
+        return None
+
+
 analyseur_ia = AnalyseurFermiaIA()
+suivi_fermentation = SuiviFermentation()
+thermique = ApprentissageThermique(FICHIER_THERMIQUE)
+_sante_alertee = {"HEAT": False, "COOL": False}
 _dernier_etat_ia = ""
 _compteur_ia = {"total": 0, "alertes": 0}
 
@@ -354,14 +486,21 @@ _compteur_ia = {"total": 0, "alertes": 0}
 def executer_analyse_ia() -> None:
     global _dernier_etat_ia
     with etat_lock:
-        temp, sp, peltier, profil = etat["temp"], etat["sp"], etat["peltier"], etat["profile"]
+        temp, sp, peltier, profil, fini = etat["temp"], etat["sp"], etat["peltier"], etat["profile"], etat["done"]
     res = analyseur_ia.analyser(temp, sp, peltier, profil)
+    cible = float(sp) if sp is not None else CONSIGNES.get(profil, 22.0)
+    ecart = None if temp is None else float(temp) - cible
+    tol = analyseur_ia.tolerance
+    if ecart is not None:
+        thermique.observer(peltier, res["pente"], ecart, tol)
+    qualite = suivi_fermentation.maj(temp, cible, profil, res["etat"], bool(fini), tol)
+    eta_appris = thermique.eta_min(ecart, tol) if ecart is not None else None
     _compteur_ia["total"] += 1
     if res["etat"] in ("ANOMALIE", "DERIVE"):
         _compteur_ia["alertes"] += 1
     rapport = (f"[{datetime.now():%H:%M:%S}] {profil} T={temp} cible={sp} pente={res['pente']} C/min "
-               f"prev10m={res['pred_10m']} IA={res['etat']} alertes={_compteur_ia['alertes']}/"
-               f"{_compteur_ia['total']} | {res['reco']}")
+               f"prev10m={res['pred_10m']} IA={res['etat']} score={qualite['score']} "
+               f"alertes={_compteur_ia['alertes']}/{_compteur_ia['total']} | {res['reco']}")
     with etat_lock:
         etat["ia_etat"] = res["etat"]
         etat["ia_pente"] = res["pente"]
@@ -369,6 +508,20 @@ def executer_analyse_ia() -> None:
         etat["ia_eta_min"] = res["eta_min"]
         etat["ia_reco"] = res["reco"]
         etat["ia_rapport"] = rapport
+        etat["ia_score"], etat["ia_grade"] = qualite["score"], qualite["grade"]
+        etat["ia_progres"], etat["ia_restant_min"] = qualite["progres"], qualite["restant_min"]
+        etat["ia_vit_chauffe"], etat["ia_vit_froid"] = thermique.v["HEAT"], thermique.v["COOL"]
+        etat["ia_sante_chauffe"], etat["ia_sante_froid"] = thermique.sante("HEAT"), thermique.sante("COOL")
+        etat["ia_eta_appris"] = eta_appris
+        etat["ia_details"] = dict(analyseur_ia.details, **{
+            k: qualite[k] for k in ("dans_plage_pct", "stabilite", "ecart_type")})
+    for sens, nom in (("HEAT", "chauffe"), ("COOL", "refroidissement")):
+        sante = thermique.sante(sens)
+        if sante is not None and sante < 50 and not _sante_alertee[sens]:
+            _sante_alertee[sens] = True
+            journal.ajouter("ALERTE_IA", f"Peltier faible en {nom} : {sante} % de la vitesse de reference")
+        elif sante is not None and sante >= 65:
+            _sante_alertee[sens] = False
     if res["etat"] != _dernier_etat_ia:
         if res["etat"] in ("ANOMALIE", "DERIVE"):
             journal.ajouter("ALERTE_IA", f"{res['etat']} : {res['reco']}")
@@ -438,7 +591,7 @@ def ligne_etat() -> str:
         return (
             f"[{'Arduino' if etat['connected'] else 'SIMU'}] {'FERME ' if etat['lock'] else 'OUVERT'}"
             f"{' FINI' if etat['done'] else ''} | T={temp} | consigne={cons} | {etat['mode']:6} | "
-            f"{etat['peltier']:4} | ventilo={'ON ' if etat['fan'] else 'OFF'} | air={etat['aq']} {etat['air'] or '--'} | "
+            f"{etat['peltier']:4} | ventilo={'ON ' if etat['fan'] else 'OFF'} | pompe={'ON ' if etat['pump'] else 'OFF'} | air={etat['aq']} {etat['air'] or '--'} | "
             f"eau={eau} | {etat['profile']} | IA={etat['ia_etat']}"
         )
 
@@ -473,7 +626,7 @@ def parser_ligne(ligne: str) -> None:
         for cle in ("mode", "peltier", "aq", "profile"):
             if cle in parties:
                 etat[cle] = parties[cle].upper()
-        for cle in ("fan", "wet", "ok", "lock", "done", "buzz"):
+        for cle in ("fan", "pump", "wet", "ok", "lock", "done", "buzz"):
             if cle in parties:
                 v = valeur_ou_nc(parties[cle])
                 etat[cle] = int(v) if v is not None else etat[cle]
@@ -492,7 +645,7 @@ def parser_ligne(ligne: str) -> None:
     global _t_affichage, _cle_etat
     with etat_lock:
         cle = "|".join(str(etat[k]) for k in (
-            "profile", "mode", "peltier", "fan", "lock", "done", "aq", "wet", "ia_etat"))
+            "profile", "mode", "peltier", "fan", "pump", "lock", "done", "aq", "wet", "ia_etat"))
     if cle != _cle_etat or time.time() - _t_affichage >= AFFICHE_TOUTES_LES_S:
         _t_affichage, _cle_etat = time.time(), cle
         log(ligne_etat())
@@ -547,11 +700,13 @@ def appliquer_local(commande: str) -> None:
         elif "UNLOCK" in commande:
             etat["lock"] = 0
         elif "LOCK" in commande:
-            etat.update(lock=1, peltier="OFF", fan=0)
+            etat.update(lock=1, peltier="OFF", fan=0, pump=0)
         elif "DONE" in commande:
             etat.update(done=1, peltier="OFF")
         elif "FAN=" in commande:
             etat["fan"] = 0 if ("FAN=0" in commande or "AUTO" in commande) else 1
+        elif "PUMP=" in commande:
+            etat["pump"] = 1 if "PUMP=1" in commande else 0
         elif "BUZZER=" in commande:
             etat["buzz"] = 1 if "BUZZER=1" in commande else 0
         elif "SP=" in commande:
@@ -685,6 +840,7 @@ def document_aliot() -> dict:
             "/doc/mode": etat["mode"],
             "/doc/peltier": etat["peltier"],
             "/doc/ventilo": "ON" if etat["fan"] else "OFF",
+            "/doc/pompe": "ON" if etat["pump"] else "OFF",
             "/doc/air": etat["aq"],
             "/doc/air_brut": etat["air"],
             "/doc/eau": etat["water"],
@@ -858,6 +1014,10 @@ def recevoir_cmd_ventilo(data=None, *args, **kwargs):
     _recevoir_onoff("fan", "FAN", data, *args)
 
 
+def recevoir_cmd_pompe(data=None, *args, **kwargs):
+    _recevoir_onoff("pump", "PUMP", data, *args)
+
+
 def recevoir_cmd_buzzer(data=None, *args, **kwargs):
     _recevoir_onoff("buzz", "BUZZER", data, *args)
 
@@ -931,6 +1091,9 @@ def demarrer_aliot() -> None:
         ("ventilo", recevoir_cmd_ventilo),
         ("ventilo_on", lambda *a, **k: envoyer_ou_simuler("CMD;FAN=1")),
         ("ventilo_off", lambda *a, **k: envoyer_ou_simuler("CMD;FAN=0")),
+        ("pompe", recevoir_cmd_pompe),
+        ("pompe_on", lambda *a, **k: envoyer_ou_simuler("CMD;PUMP=1")),
+        ("pompe_off", lambda *a, **k: envoyer_ou_simuler("CMD;PUMP=0")),
         ("buzzer", recevoir_cmd_buzzer), ("labo", recevoir_cmd_labo),
     ):
         brancher_action(obj, action, cb)
@@ -1279,14 +1442,80 @@ def boucle_gestes() -> None:
 
 
 # =============================================================================
-# MAIN : 5 threads
-#   arduino (USB) | terminal (input) | aliot (ALIVEcode) | rfid (badges) | principal (camera)
+# TABLEAU DE BORD TACTILE (dashboard.py + dashboard.html) — http://IP_DU_PI:8080
+# =============================================================================
+historique_temp: deque[tuple[float, float, float | None]] = deque(maxlen=2000)   # 1 point / 10 s (~5 h)
+_t_demarrage = time.time()
+COMMANDES_DASH = set(COMMANDES) | {"stop", "off", "ouvrir", "fermer", "rapport"}
+
+
+def echantillonner_historique() -> None:
+    while not stop_event.wait(10):
+        with etat_lock:
+            t, sp = etat["temp"], etat["sp"]
+        if t is not None:
+            historique_temp.append((time.time(), float(t), sp))
+
+
+def donnees_dashboard() -> dict:
+    with etat_lock:
+        e = dict(etat)
+    e.pop("lcd", None)
+    badges = charger_badges()
+    return {
+        "etat": e,
+        "serie": [[round(t), round(v, 2), sp] for t, v, sp in historique_temp],
+        "journal": journal.derniers(14),
+        "stats_jour": journal.resume(1),
+        "stats_semaine": journal.resume(7),
+        "total_fermentations": journal.total_fermentations(),
+        "badges": len(badges),
+        "ia": {
+            "modele": "IsolationForest (150 arbres) + regression lineaire 10 min",
+            "alertes": _compteur_ia["alertes"], "analyses": _compteur_ia["total"],
+            "tolerance": analyseur_ia.tolerance,
+            "duree_cible_h": DUREES_CIBLE_H.get(e["profile"]),
+            "obs_chauffe": thermique.n["HEAT"], "obs_froid": thermique.n["COOL"],
+        },
+        "systeme": {"camera": camera_kind, "uptime_s": int(time.time() - _t_demarrage),
+                    "arduino": e["connected"], "heure": datetime.now().strftime("%H:%M:%S")},
+    }
+
+
+def commande_dashboard(cmd: str, local: bool) -> tuple[bool, str]:
+    """Commande venue de l'ecran tactile. Liste blanche ; ouvrir/fermer seulement depuis l'ecran du Pi."""
+    c = cmd.strip().lower()
+    if re.fullmatch(r"sp \d{1,2}(\.\d)?", c) and 4 <= float(c.split()[1]) <= 45:
+        pass
+    elif c not in COMMANDES_DASH:
+        return False, "commande refusee"
+    if c in ("ouvrir", "fermer") and not local:
+        return False, "ouvrir/fermer : seulement depuis l'ecran du Pi (ou un badge)"
+    log(f"[ECRAN] {c}")
+    executer(c)
+    return True, "ok"
+
+
+def demarrer_dashboard() -> None:
+    try:
+        import dashboard
+        dashboard.demarrer(DASH_HOTE, DASH_PORT, donnees_dashboard, commande_dashboard, ROOT / "dashboard.html")
+        log(f"Tableau de bord : http://localhost:{DASH_PORT}  (ecran tactile : chromium --kiosk)")
+    except Exception as exc:
+        log(f"Tableau de bord indisponible : {exc}")
+    threading.Thread(target=echantillonner_historique, daemon=True, name="historique").start()
+
+
+# =============================================================================
+# MAIN : threads
+#   arduino (USB) | terminal (input) | aliot (ALIVEcode) | rfid (badges) | dashboard (web) | principal (camera)
 # =============================================================================
 def main() -> None:
     log("FERMIA LAB v0.2")
     log(AIDE)
     ouvrir_camera()
     demarrer_aliot()
+    demarrer_dashboard()
     threading.Thread(target=boucle_serie, daemon=True, name="arduino").start()
     threading.Thread(target=boucle_terminal, daemon=True, name="terminal").start()
     threading.Thread(target=boucle_rfid, daemon=True, name="rfid").start()
@@ -1301,6 +1530,7 @@ def main() -> None:
     finally:
         stop_event.set()
         journal.sauvegarder()
+        thermique.sauvegarder()
         log("Termine.")
 
 

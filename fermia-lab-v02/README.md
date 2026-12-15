@@ -1,6 +1,6 @@
 # Fermia Lab v0.2
 
-Mini-laboratoire de fermentation : un bac fixe, des cassettes interchangeables (yaourt, bière, pâte, terre), une température régulée par un Peltier, et un Raspberry Pi qui ajoute l'IA, les gestes, le badge et le tableau de bord ALIVEcode. Le bain-marie se remplit **à la main** : le capteur d'eau prévient quand il faut en remettre.
+Mini-laboratoire de fermentation : un bac fixe, des cassettes interchangeables (yaourt, bière, pâte, terre), une température régulée par un Peltier, et un Raspberry Pi qui ajoute l'IA, les gestes, le badge et le tableau de bord ALIVEcode. Le bain-marie se remplit **à la main** : le capteur d'eau prévient quand il faut en remettre. Une pompe fait circuler l'eau pendant la chauffe et vide le bain à la fin.
 
 La version 0.1 reste intacte dans `Desktop\fermentation-lab` et `Desktop\Objets-aliot`. Cette version est **séparée**.
 
@@ -46,7 +46,7 @@ L'Arduino garde **toute la régulation temps réel et la sécurité**. Le Pi com
 | D2 | DS18B20 DATA | + 4,7 kΩ vers 5 V |
 | D3 | Bouton → GND | court = profil suivant, long = AUTO/MAN |
 | D4 / A2 / A3 | DEL RVB rouge / vert / bleu | 220 Ω chacune, cathode commune au GND |
-| D5 | **libre** | ancien relais pompe : débrancher la pompe |
+| D5 | Relais pompe IN | pompe **5 V** : alimentation 5 V séparée (−au GND commun), **jamais 12 V** |
 | D6 | L298N IN1 | chauffe |
 | D7 | Relais ventilos IN | COM = +12 V, NO = rouges des 2 ventilos |
 | D8–D13 | LCD 1602 (RS, E, D4–D7) | pot 10 kΩ sur V0 (contraste) |
@@ -144,6 +144,7 @@ Régulation (mode AUTO) : sous consigne − 0,5 °C → **chauffe** ; au-dessus 
 | `chauffer` `refroidir` `stop` `auto` | climat (stop = Peltier + ventilo off) |
 | `sp 30` | consigne personnalisée (4–45 °C) |
 | `von` `voff` `vauto` | ventilo |
+| `pon` `poff` `pauto` | pompe (ne tourne jamais sans eau) |
 | `silence` `buzzer_auto` | buzzer |
 | `ouvrir` `fermer` | labo (comme un badge) |
 | `badge 123456` | simuler un badge |
@@ -167,11 +168,24 @@ Mêmes commandes au **Moniteur série** de l'Arduino : `CMD;PELTIER=HEAT`, `CMD;
 
 ---
 
+## 4b. Tableau de bord tactile
+
+`python projet.py` démarre aussi un serveur web sur le port 8080. Sur l'écran du Pi :
+
+```
+chromium-browser --kiosk --noerrdialogs --app=http://localhost:8080
+```
+
+Depuis un autre appareil du même Wi-Fi : `http://IP_DU_PI:8080` (l'ouverture du labo reste réservée à l'écran du Pi et aux badges). Variables : `FERMIA_DASH_PORT`, `FERMIA_DASH_HOST=127.0.0.1` pour le garder local.
+
+- **IA n°1, score de qualité** : 65 % temps dans ±1,5 °C, 25 % stabilité, 10 % sans anomalie ; progrès = temps dans la plage / durée cible du profil (`DUREES_CIBLE_H` dans `projet.py`).
+- **IA n°2, apprentissage thermique** : vitesse de chauffe et de froid apprise ; « santé » = vitesse actuelle / référence (20 premières mesures). Efface `donnees/thermique.json` pour réapprendre après un changement de matériel.
+
 ## 5. ALIVEcode — champs du document (`/doc/...`)
 
 | Groupe | Champs |
 |---|---|
-| Climat | `temperature` `consigne` `profil` `mode` `peltier` `ventilo` `air` `air_brut` |
+| Climat | `temperature` `consigne` `profil` `mode` `peltier` `ventilo` `pompe` `air` `air_brut` |
 | Eau | `eau` (valeur du capteur) `eau_ok` (OK / BASSE : REMPLIR) |
 | Labo | `ouvert` `fini` `ok` `arduino` `buzzer` `lcd_message` `dernier_acces` |
 | Gestes | `geste` `geste_confirme` |
@@ -181,7 +195,7 @@ Mêmes commandes au **Moniteur série** de l'Arduino : `CMD;PELTIER=HEAT`, `CMD;
 | Stats 7 jours | `stats_semaine_temp_moy` `_chauffe_min` `_fermentations` `_ouvertures` `_badges_refuses` `_alertes_ia` |
 | Total | `stats_total_fermentations` |
 
-Actions (boutons) écoutées : `profil`, `mode`, `peltier`, `chaud`, `froid`, `stop`, `ventilo`, `buzzer`, `labo`.
+Actions (boutons) écoutées : `profil`, `mode`, `peltier`, `chaud`, `froid`, `stop`, `ventilo`, `pompe`, `buzzer`, `labo`.
 
 Les données restent aussi sur le Pi : `raspberry/donnees/journal.jsonl` et `raspberry/donnees/stats_jours.json`.
 

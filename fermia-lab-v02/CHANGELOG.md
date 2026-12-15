@@ -3,7 +3,10 @@
 ## v0.2 (12 décembre 2026)
 
 ### Nouveau
-- **Pompe retirée** : le bain-marie se remplit à la main. Le capteur d'eau, placé dans le bain, déclenche l'alarme `REMPLIR LE BAIN` (DEL rouge + double bip). La broche D5 est libre.
+- **Tableau de bord tactile** (`raspberry/dashboard.py` + `dashboard.html`, aucune dépendance) : 4 pages (Accueil, IA, Climat, Journal), gros boutons pour écran 7", graphique de température, commandes. Port 8080.
+- **IA n°1 — Score de qualité + progrès** : note 0–100 (temps dans la plage, stabilité 30 min, anomalies) et temps restant ; le chrono ne tourne que si la température est bonne.
+- **IA n°2 — Apprentissage thermique** : apprend la vitesse de chauffe / refroidissement du labo (sauvée dans `donnees/thermique.json`), donne une heure d'arrivée dès la 1re seconde et alerte si le Peltier tombe sous 50 % de sa vitesse de référence.
+- **Pompe (D5)** : circule pendant la chauffe, vide le bain à la fin (3 min max), ne tourne jamais sans eau. Commandes `CMD;PUMP=1/0/AUTO`. Le bain se remplit à la main ; le capteur d'eau déclenche `REMPLIR LE BAIN`.
 - **Badge RFID RC-522** sur le Raspberry Pi : labo verrouillé au démarrage, bips accepté / refusé, inscription d'une carte avec `ajouter_badge`.
 - **Journal + statistiques** (jour et 7 jours) enregistrés sur le Pi et envoyés à ALIVEcode.
 - **`get_doc`** : commande `verifier` (écrit, relit, compare) et lecture du total des fermentations au démarrage.
@@ -23,7 +26,7 @@
 - Le buzzer de fin continuait après la fermeture du labo.
 
 ### Matériel
-- Pompe : **retirée** (c'était une pompe 5 V branchée sur le 12 V). D5 libre.
+- Pompe : relais sur D5. Pompe **5 V** : ne plus la brancher sur le 12 V.
 - Capteur d'eau : **dans le bain-marie**, au niveau minimum.
 - RC-522 : sur le **Pi** en 3,3 V.
 

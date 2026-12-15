@@ -5,7 +5,8 @@
  * Le Raspberry Pi (projet.py) envoie des "CMD;" / "IA;" et recoit des "DATA;" a 9600 bauds.
  *
  * Nouveau en v0.2 :
- *  - Plus de pompe : le bain-marie se remplit a la main. Le capteur d'eau (dans le bain)
+ *  - Pompe (relais D5) : circule pendant la chauffe, vide le bain a la fin ; jamais a sec
+ *  - Le bain-marie se remplit a la main. Le capteur d'eau (dans le bain)
  *    declenche une ALARME quand le niveau est trop bas (LED rouge, bips, "REMPLIR LE BAIN")
  *  - Labo VERROUILLE au demarrage : il faut badger (RFID sur le Pi) -> CMD;UNLOCK
  *  - Bips de badge (CMD;BIP=OK / CMD;BIP=NON)
@@ -21,14 +22,16 @@
 LiquidCrystal lcd(8, 9, 10, 11, 12, 13);   // RS, E, D4, D5, D6, D7
 
 // ---------------- REGLAGES ----------------
-const bool LABO_FERME_AU_DEMARRAGE = true;  // true = il faut badger pour ouvrir
-const bool RELAIS_ACTIF_LOW = true;         // la plupart des modules relais : ON = LOW
+const bool LABO_FERME_AU_DEMARRAGE = false; // RFID pas encore branche (remettre true pour exiger le badge)
+const bool POMPE_ACTIVE = true;             // pompe activee (false pour la desactiver)
+const bool CAPTEUR_EAU_ACTIF = false;       // capteur d'eau desactive : aucune alarme "remplir"
+const bool RELAIS_ACTIF_LOW = false;        // nos modules relais : ON = HIGH (true si ON = LOW)
 
 // ---------------- BROCHES ----------------
 const uint8_t PIN_DS18B20 = 2;      // sonde T (pull-up 4,7 kOhm)
 const uint8_t PIN_BOUTON = 3;       // court = profil suivant, long = AUTO/MAN
 const uint8_t PIN_LED_R = 4;        // DEL RVB cathode commune
-// D5 : libre (ancien relais pompe, retire en v0.2)
+const uint8_t PIN_POMPE = 5;        // relais pompe (pompe 5 V, PAS de 12 V)
 const uint8_t PIN_PELTIER_IN1 = 6;  // L298N IN1 = CHAUD
 const uint8_t PIN_VENTILO = 7;      // relais ventilos du bloc Peltier
 const uint8_t PIN_MQ = A0;          // MQ-135 (air)
@@ -56,6 +59,8 @@ const unsigned long DUREE_PATE_MS = 75UL * 60UL * 1000UL;
 const unsigned long DUREE_DEMO_MS = 20UL * 1000UL;
 const unsigned long BIERE_CALME_MS = 3UL * 60UL * 1000UL;
 const unsigned long BIERE_MIN_MS = 60UL * 1000UL;
+const unsigned long VIDANGE_MAX_MS = 3UL * 60UL * 1000UL;  // duree max de la vidange
+const unsigned long EAU_STABLE_MS = 3000;                  // eau presente 3 s avant de (re)pomper
 
 enum Profile { PROF_YAOURT, PROF_BIERE, PROF_PATE, PROF_TERRE, PROF_DEMO };
 const uint8_t NB_PROFILS = 5;
@@ -81,6 +86,12 @@ bool ventiloOn = false;
 bool ventiloManuel = false;
 bool ventiloManuelOn = false;
 
+bool pompeOn = false;
+bool pompeManuel = false;
+bool pompeManuelOn = false;
+bool vidangeEnCours = false;
+unsigned long tVidange = 0, tEauAbsente = 0;
+
 bool buzzerManuel = false;
 bool buzzerManuelOn = false;
 bool bipFait = false;
@@ -93,6 +104,7 @@ char etatIA[16] = "NORMAL";
 bool iaAlerte = false;
 
 int airBrut = 0;
+int airTest = -1;                    // CMD;AIR=600 : faux air pour tester (-1 = capteur)
 int eauBrut = 0;
 float tempReelle = 20.0;
 float tempSimu = 20.0;
@@ -147,7 +159,7 @@ bool profilBainMarie() {
 }
 
 bool eauOk() {
-  if (!profilBainMarie()) return true;
+  if (!CAPTEUR_EAU_ACTIF || !profilBainMarie()) return true;
   return eauBrut >= EAU_BAS;
 }
 
@@ -202,6 +214,23 @@ void gererVentilo() {
   ecrireRelais(PIN_VENTILO, ventiloOn);
 }
 
+// ---------------- POMPE ----------------
+// Jamais sans eau (meme en manuel). Auto : circule pendant la chauffe des profils bain-marie.
+void gererPompe() {
+  unsigned long m = millis();
+  bool eau = eauBrut >= EAU_BAS;
+  if (!eau) tEauAbsente = m;
+  if (vidangeEnCours && (!eau || m - tVidange >= VIDANGE_MAX_MS)) vidangeEnCours = false;
+
+  bool voulu;
+  if (vidangeEnCours) voulu = true;
+  else if (pompeManuel) voulu = pompeManuelOn;
+  else voulu = (peltier == PELT_HEAT) && profilBainMarie();
+
+  pompeOn = POMPE_ACTIVE && labOuvert && voulu && eau && (vidangeEnCours || m - tEauAbsente >= EAU_STABLE_MS);
+  ecrireRelais(PIN_POMPE, pompeOn);
+}
+
 // ---------------- CYCLE / PROFILS ----------------
 void resetCycle() {
   fermentationFinie = false;
@@ -212,6 +241,13 @@ void resetCycle() {
   tAirCalme = 0;
   ventiloManuel = false;
   buzzerManuel = false;
+  pompeManuel = false;
+  vidangeEnCours = false;
+}
+
+void demarrerVidange() {
+  pompeManuel = false;
+  if (POMPE_ACTIVE && profilBainMarie() && eauBrut >= EAU_BAS) { vidangeEnCours = true; tVidange = millis(); }
 }
 
 void changerProfil(Profile p) {
@@ -264,6 +300,7 @@ void verifierFin() {
   }
   if (fermentationFinie) {
     appliquerPeltier(PELT_OFF);
+    demarrerVidange();
     phaseBip = 0;
     bipFait = false;
   }
@@ -311,7 +348,8 @@ void gererBuzzer() {
     return;
   }
   if (!labOuvert) { buzzerOff(); return; }  // labo ferme : silence
-  if (fermentationFinie) {                  // 6 bips de fin
+  if (fermentationFinie) {                  // 6 bips de fin (apres la vidange)
+    if (vidangeEnCours) { buzzerOff(); return; }
     if (bipFait) { buzzerOff(); return; }
     if (phaseBip == 0) { buzzerOn(2700); tBip = m; phaseBip = 1; return; }
     unsigned long duree = (phaseBip % 2 == 1) ? 450 : 120;
@@ -341,7 +379,7 @@ void texteLcd(String& l1, String& l2) {
   if (!labOuvert) { l1 = pad16("FERMIA FERME"); l2 = pad16("BADGEZ CARTE"); return; }
   if (fermentationFinie) {
     l1 = pad16("FERMENT. FINIE");
-    l2 = pad16(String(nomProfil(profil)) + "  BIP!");
+    l2 = vidangeEnCours ? pad16("VIDANGE POMPE") : pad16(String(nomProfil(profil)) + "  BIP!");
     return;
   }
   float t = temperatureUtile();
@@ -375,6 +413,23 @@ void texteLcd(String& l1, String& l2) {
   }
 }
 
+// Les parasites (relais, pompe, Peltier) peuvent desynchroniser le LCD : on le reinitialise
+// apres chaque commutation et toutes les 30 s.
+void surveillerLcd() {
+  static uint8_t avant = 0;
+  static unsigned long tChange = 0, tInit = 0;
+  static bool aRefaire = false;
+  unsigned long m = millis();
+  uint8_t maintenant = (uint8_t)peltier | (ventiloOn << 2) | (pompeOn << 3);
+  if (maintenant != avant) { avant = maintenant; tChange = m; aRefaire = true; }
+  if ((aRefaire && m - tChange >= 300) || m - tInit >= 30000UL) {
+    aRefaire = false;
+    tInit = m;
+    lcd.begin(16, 2);
+    tLcd = m - INTERVALLE_LCD_MS;             // reecrire le texte tout de suite
+  }
+}
+
 void actualiserLcd() {
   String l1, l2;
   texteLcd(l1, l2);
@@ -389,6 +444,7 @@ void envoyerData() {
   Serial.print(F(";mode="));       Serial.print(modeAuto ? F("AUTO") : F("MANUAL"));
   Serial.print(F(";peltier="));    Serial.print(nomPeltier(peltier));
   Serial.print(F(";fan="));        Serial.print(ventiloOn ? 1 : 0);
+  Serial.print(F(";pump="));       Serial.print(pompeOn ? 1 : 0);
   Serial.print(F(";air="));        Serial.print(airBrut);
   Serial.print(F(";aq="));         Serial.print(etiquetteAir());
   Serial.print(F(";water="));      Serial.print(eauBrut);
@@ -443,12 +499,13 @@ void traiterCommande(String ligne) {
   else if (bip == "NON") { bipsCmd = 3; tBipCmd = millis(); }
 
   if (ligne.indexOf("UNLOCK") >= 0) { labOuvert = true; resetCycle(); return; }
-  if (ligne.indexOf("LOCK") >= 0) { labOuvert = false; appliquerPeltier(PELT_OFF); return; }
+  if (ligne.indexOf("LOCK") >= 0) { labOuvert = false; appliquerPeltier(PELT_OFF); vidangeEnCours = false; pompeManuel = false; return; }
   if (!labOuvert) return;                             // labo ferme : on ignore le reste
 
   if (ligne.indexOf("DONE") >= 0) {
     fermentationFinie = true;
     appliquerPeltier(PELT_OFF);
+    demarrerVidange();
     phaseBip = 0;
     bipFait = false;
     return;
@@ -463,13 +520,15 @@ void traiterCommande(String ligne) {
   String mode = champ(ligne, "MODE=");
   if (mode == "AUTO") {
     modeAuto = true;
-    ventiloManuel = false; buzzerManuel = false;
+    ventiloManuel = false; buzzerManuel = false; pompeManuel = false;
   } else if (mode == "MANUAL") {
     modeAuto = false;
     peltierManuel = PELT_OFF;
   }
 
   String pe = champ(ligne, "PELTIER=");
+  if (pe.length() > 0) pompeManuel = false;          // la pompe suit a nouveau le climat
+  if (pe == "OFF") vidangeEnCours = false;           // "stop" arrete aussi la vidange
   if (pe == "HEAT")      { modeAuto = false; peltierManuel = PELT_HEAT; }
   else if (pe == "COOL") { modeAuto = false; peltierManuel = PELT_COOL; }
   else if (pe == "OFF")  { modeAuto = false; peltierManuel = PELT_OFF; }
@@ -477,6 +536,17 @@ void traiterCommande(String ligne) {
   String fa = champ(ligne, "FAN=");
   if (fa == "AUTO") ventiloManuel = false;
   else if (fa.length() > 0) { ventiloManuel = true; ventiloManuelOn = (fa != "0" && fa != "OFF"); }
+
+  String po = champ(ligne, "PUMP=");
+  if (po == "AUTO") pompeManuel = false;
+  else if (po.length() > 0) {
+    pompeManuel = true; pompeManuelOn = (po != "0" && po != "OFF");
+    vidangeEnCours = false;
+  }
+
+  String ai = champ(ligne, "AIR=");
+  if (ai == "AUTO") airTest = -1;
+  else if (ai.length() > 0) { airTest = constrain(ai.toInt(), 0, 1023); airBrut = airTest; }
 
   String bz = champ(ligne, "BUZZER=");
   if (bz == "AUTO") buzzerManuel = false;
@@ -499,6 +569,7 @@ void setup() {
   pinMode(PIN_LED_B, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_VENTILO, OUTPUT);
+  pinMode(PIN_POMPE, OUTPUT);
   pinMode(PIN_PELTIER_IN1, OUTPUT);
   pinMode(PIN_PELTIER_IN2, OUTPUT);
   pinMode(PIN_MQ, INPUT);
@@ -507,6 +578,7 @@ void setup() {
   digitalWrite(PIN_PELTIER_IN1, LOW);
   digitalWrite(PIN_PELTIER_IN2, LOW);
   ecrireRelais(PIN_VENTILO, false);
+  ecrireRelais(PIN_POMPE, false);
   rgb(false, false, false);
   buzzerOff();
 
@@ -524,6 +596,8 @@ void setup() {
 
   changerProfil(PROF_YAOURT);
   labOuvert = !LABO_FERME_AU_DEMARRAGE;
+  modeAuto = false;                    // Peltier ARRETE au demarrage (CMD;MODE=AUTO pour reguler)
+  peltierManuel = PELT_OFF;
   lcd.clear();
 }
 
@@ -539,7 +613,7 @@ void loop() {
     sondeOk = (lu > -50 && lu < 80 && lu != DEVICE_DISCONNECTED_C);
     if (sondeOk) tempReelle = lu;
     sonde.requestTemperatures();             // prochaine mesure
-    airBrut = analogRead(PIN_MQ);
+    airBrut = (airTest >= 0) ? airTest : analogRead(PIN_MQ);
     eauBrut = analogRead(PIN_EAU);
   }
 
@@ -553,9 +627,12 @@ void loop() {
   verifierFin();
   reguler();
   gererVentilo();
+  gererPompe();
   gererLed();
   gererBuzzer();
 
+  surveillerLcd();
+  m = millis();
   if (m - tLcd >= INTERVALLE_LCD_MS) { tLcd = m; actualiserLcd(); }
   if (m - tSerie >= INTERVALLE_SERIE_MS) { tSerie = m; envoyerData(); }
 }

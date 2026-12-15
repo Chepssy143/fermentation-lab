@@ -18,7 +18,7 @@ try:
 except ImportError:
     sys.exit("pyserial manquant : python -m pip install pyserial")
 
-CHAMPS_ATTENDUS = ["temp", "sp", "mode", "peltier", "fan", "air", "aq", "water", "wet",
+CHAMPS_ATTENDUS = ["temp", "sp", "mode", "peltier", "fan", "pump", "air", "aq", "water", "wet",
                    "profile", "ok", "lock", "done", "buzz", "ai"]
 CHAMPS_OPTION = {"lcd": "texte LCD"}
 

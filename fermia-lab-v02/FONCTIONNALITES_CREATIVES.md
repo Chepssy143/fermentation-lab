@@ -90,7 +90,7 @@ if not apres["wet"] and avant["wet"]:
 ---
 
 ## Améliorations v0.2 (hors fonctionnalités créatives)
-- **Alarme de niveau d'eau** : le capteur est dans le bain-marie. Trop bas → DEL rouge, double bip, LCD `REMPLIR LE BAIN`. On remplit à la main (la pompe a été retirée).
+- **Alarme de niveau d'eau** : le capteur est dans le bain-marie. Trop bas → DEL rouge, double bip, LCD `REMPLIR LE BAIN`. On remplit à la main.
 - **IA améliorée (itération 4)** : l'IsolationForest apprend l'écart à la consigne, la pente et le sens du Peltier (plus la température brute). Elle détecte « le Peltier chauffe mais la température ne monte pas » et donne le temps restant avant la consigne.
 
 ## Si on avait plus de temps
